@@ -923,7 +923,11 @@ function renderPerf(){
   const mo = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(1) + "¢";
   if (p.by_strategy.length) $("bystrat").innerHTML = p.by_strategy.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.fills}</td><td class="r">${fmtN(r.contracts)}</td><td class="r">${mo(r.mo5)} / ${mo(r.mo30)}</td><td class="r ${cls(r.pnl)}">${money(r.pnl, true)}${r.open ? ` <span class="mut">(${r.open} open)</span>` : ""}</td></tr>`).join("");
   const ex = Object.entries(p.exits || {});
-  $("exitsTxt").textContent = ex.length ? "Early exits: " + ex.map(([k, n]) => `${n} ${k.replace("-", " ")}`).join(", ") : "No early exits yet.";
+  const E = Object.entries(S.entry || {}).map(([k, e]) => `${k}: ${e.mode === "patient" ? "bidding" : "buying at the ask"}` +
+    (e.bids ? ` (${e.filled}/${e.bids} bids filled${e.after != null ? `, ${e.after > 0 ? "+" : ""}${e.after.toFixed(1)}¢ after` : ""})` : "") +
+    (e.why ? ` · switched today: ${e.why}` : "")).join(" · ");
+  $("exitsTxt").innerHTML = (ex.length ? "Early exits: " + ex.map(([k, n]) => `${n} ${k.replace("-", " ")}`).join(", ") : "No early exits yet.") +
+    (E ? `<br>Entries: ${esc(E)}` : "");
 }
 
 function renderSystem(){

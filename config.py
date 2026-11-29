@@ -54,7 +54,10 @@ FIELDS = [
     ("MOM_MIN_PRICE", 0.55, "Momentum: lowest price to pay ($)", "", "Entries"),
     ("MOM_MAX_PRICE", 0.80, "Momentum: highest price to pay ($)", "", "Entries"),
     ("MOM_CONFIRM_S", 20, "Momentum: signal must hold for (s)", "Waits for confirmation instead of jumping on the first tick.", "Entries"),
-    ("ENTRY_STYLE", "patient", "How entries buy: patient or instant", "patient = post a limit order at the bid and wait (no fee, no spread). instant = take the ask right away (pays the spread and the taker fee).", "Entries"),
+    ("ENTRY_STYLE", "auto", "How entries buy: auto, patient or instant", "patient = post a limit order at the bid and wait (no fee, no spread). instant = take the ask right away (pays the spread and the taker fee). auto = patient, but switches a setup to instant for the day if its bids rarely fill or the price keeps moving against them right after.", "Entries"),
+    ("AUTO_MIN_TRIES", 12, "Auto: judge after this many bids", "", "Entries"),
+    ("AUTO_MIN_FILL_RATE", 0.25, "Auto: switch if fewer bids than this fill", "0.25 = fewer than 1 in 4.", "Entries"),
+    ("AUTO_MAX_ADVERSE", 0.025, "Auto: switch if price moves against fills by more than ($)", "Average move 30 seconds after a bid fills. 0.025 = 2.5¢, about what patient entries save.", "Entries"),
     ("ENTRY_WAIT_S", 10, "Patient entry: wait for a fill (s)", "If the order hasn't filled by then it's cancelled.", "Entries"),
     ("ENTRY_MAX_TRIES", 3, "Patient entry: tries per setup per window", "After this many unfilled orders the setup sits out the window.", "Entries"),
     ("ENTRY_FALLBACK_TAKER", False, "Patient entry: buy at the ask if it doesn't fill", "Off = skip the trade instead of paying up.", "Entries"),
@@ -157,8 +160,8 @@ def apply(values):
         g["MODE"] = "paper"
     if g["SIZING_MODE"] not in ("fixed", "vol", "kelly"):
         g["SIZING_MODE"] = "fixed"
-    if g["ENTRY_STYLE"] not in ("patient", "instant"):
-        g["ENTRY_STYLE"] = "patient"
+    if g["ENTRY_STYLE"] not in ("auto", "patient", "instant"):
+        g["ENTRY_STYLE"] = "auto"
 
 
 def current():

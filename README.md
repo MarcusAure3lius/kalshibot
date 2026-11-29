@@ -160,6 +160,11 @@ Every half second the bot runs the same checklist, in this order:
      2-3¢ per contract. Set Entry style to "instant" in Settings > Entries to take the
      ask instead, or turn on the fallback to buy at the ask when a bid doesn't fill.
      Exits always take the ask, because getting out fast matters more there.
+   - **Auto** (the default entry style) keeps score for each setup: how many bids fill, and
+     how far the price moves in the 30 seconds after a fill. If fewer than 1 in 4 bids
+     fill, or the price moves against fills by more than the 2.5¢ bidding saves, that setup
+     switches to buying at the ask for the rest of the day and tries bidding again tomorrow.
+     The "How each setup is doing" panel shows the score and any switch.
 4. **Size.** Fixed (5% of the account), volatility-scaled (smaller when BTC is wild) or
    fractional Kelly, never above 5% per trade or 15% per window. Every order has a price
    limit 1¢ above the ask, so it never chases.

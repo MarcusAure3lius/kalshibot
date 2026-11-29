@@ -431,3 +431,34 @@ def test_patient_entry_can_fall_back_to_the_ask():
             pos = ex.pos(MKT)
             assert pos.shares["up"] >= 1 and pos.fees > 0                          # bought at the ask, paid the fee
     asyncio.run(go())
+
+
+def test_auto_entry_switches_to_instant_when_bids_rarely_fill_and_resets_next_day():
+    async def go():
+        with cfg(ENTRY_STYLE="auto", AUTO_MIN_TRIES=4, AUTO_MIN_FILL_RATE=0.25, ENTRY_WAIT_S=10, ENTRY_MAX_TRIES=99,
+                 ENABLE_MOMENTUM=True, ENABLE_LATE_FAV=False, MOM_CONFIRM_S=0, BLACKOUTS="", VOL_MIN_BP=0.0,
+                 MIN_DEPTH=10, PACE_BUDGET=False):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            calm = {"up": book(.67, .70), "down": book(.30, .33)}
+            t = MKT.open + 200
+            for _ in range(4):                                       # four bids, none fill
+                await eng.step(t, 60120.0, calm); t += 11
+                await eng.step(t, 60120.0, calm); t += 4
+            assert eng.entry_mode("momentum") == "instant" and "bids filled" in eng.auto_off["momentum"][1]
+            assert eng.entry_report()["momentum"]["mode"] == "instant"
+            eng._now = WED_10 + 86400 * 400                          # another day
+            assert eng.entry_mode("momentum") == "patient"
+    asyncio.run(go())
+
+
+def test_auto_entry_switches_when_price_moves_against_fills():
+    ex, eng = _engine_at_minute5()
+    with cfg(ENTRY_STYLE="auto", AUTO_MIN_TRIES=6, AUTO_MAX_ADVERSE=0.025):
+        eng._now = WED_10
+        eng.entry_mode("momentum")
+        for _ in range(6):
+            eng.journal.fills.append({"strategy": "momentum", "taker": False, "mo30": -4.0})
+            eng.bid_log["momentum"].append(True)
+        eng._auto_check("momentum")
+        assert eng.entry_mode("momentum") == "instant" and "against fills" in eng.auto_off["momentum"][1]

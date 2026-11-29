@@ -10,8 +10,10 @@ Every step, in this order:
   4. Size:    sizing mode (fixed / vol / kelly), then the per-trade and paced window caps.
   5. Send:    one order per candidate, slippage-capped, journaled with its reason.
 """
+import collections
 import math
 import os
+import time
 
 import config
 from bot import strategies
@@ -41,6 +43,9 @@ class Engine:
         self.entry_note = "waiting for the first window"
         self.setup_entries = {}
         self.pending = {}                 # strategy -> patient entry order waiting for a fill
+        self.bid_log = collections.defaultdict(lambda: collections.deque(maxlen=20))   # strategy -> filled? per bid
+        self.auto_off = {}                # strategy -> (day, reason) when auto switched it to instant
+        self.auto_day = None
         self.tries = {}                   # strategy -> unfilled patient orders this window
         self.setups = []                  # per-setup checklist for the dashboard
         self.scan_since = {}
@@ -190,7 +195,7 @@ class Engine:
                 continue
             if self.setup_entries.get(o.strategy, 0) >= config.MAX_ENTRIES_PER_SETUP:
                 continue                                     # this setup already fired this window
-            patient = config.ENTRY_STYLE == "patient" and o.strategy not in fallback
+            patient = self.entry_mode(o.strategy) == "patient" and o.strategy not in fallback
             if patient and self.tries.get(o.strategy, 0) >= config.ENTRY_MAX_TRIES:
                 continue
             other = "down" if o.side == "up" else "up"
@@ -240,6 +245,51 @@ class Engine:
             await self._requote(now, p, books, left, elapsed)
         elif self.quotes:
             await self._drop_quotes()
+
+    # ---------- entry style ----------
+    def entry_mode(self, strat):
+        if config.ENTRY_STYLE != "auto":
+            return config.ENTRY_STYLE
+        today = time.strftime("%Y-%m-%d", time.localtime(self._now or time.time()))
+        if self.auto_day != today:                    # fresh trial every day
+            self.auto_day, self.auto_off = today, {}
+            self.bid_log.clear()
+        return "instant" if strat in self.auto_off else "patient"
+
+    def _bid_markouts(self, strat):
+        mos = [f.get("mo30") for f in self.journal.fills
+               if f.get("strategy") == strat and not f.get("taker") and f.get("mo30") is not None]
+        return mos[-15:]
+
+    def entry_report(self):
+        """Per setup: how patient entries are doing, for the dashboard."""
+        out = {}
+        for strat in ("momentum", "latefav"):
+            log = list(self.bid_log.get(strat, []))
+            mos = self._bid_markouts(strat)
+            mode = self.entry_mode(strat)
+            out[strat] = {"mode": mode, "bids": len(log), "filled": sum(log),
+                          "fill_rate": round(sum(log) / len(log), 2) if log else None,
+                          "after": round(sum(mos) / len(mos), 2) if mos else None,
+                          "why": self.auto_off.get(strat, (None, ""))[1]}
+        return out
+
+    def _auto_check(self, strat):
+        """In auto mode, switch a setup to instant entries for the rest of the day if bidding hurts."""
+        if config.ENTRY_STYLE != "auto" or strat in self.auto_off:
+            return
+        log = list(self.bid_log[strat])
+        why = None
+        if len(log) >= config.AUTO_MIN_TRIES and sum(log) / len(log) < config.AUTO_MIN_FILL_RATE:
+            why = f"only {sum(log)} of the last {len(log)} bids filled"
+        else:
+            mos = self._bid_markouts(strat)
+            if len(mos) >= max(5, config.AUTO_MIN_TRIES // 2) and sum(mos) / len(mos) < -config.AUTO_MAX_ADVERSE * 100:
+                why = f"price moved {abs(sum(mos) / len(mos)):.1f}¢ against fills on average"
+        if why:
+            self.auto_off[strat] = (self.auto_day, why)
+            self.events("info", f"Auto: {strat} switched to buying at the ask for today ({why}). "
+                                f"It tries bidding again tomorrow.")
 
     # ---------- patient entries ----------
     def _patient_price(self, book, limit):
@@ -293,6 +343,8 @@ class Engine:
         if pe["oid"] in self.ex.orders:
             await self.ex.cancel(pe["oid"])
         self._count_fill(strat, pe, now)
+        self.bid_log[strat].append(bool(pe["counted"]))
+        self._auto_check(strat)
         if not pe["counted"]:
             self.tries[strat] = self.tries.get(strat, 0) + 1
             self.cooldown[(strat, pe["side"])] = now + 3              # brief pause before trying again
@@ -389,7 +441,7 @@ class Engine:
                     c.update(state="confirming", detail=f"holding {held:.0f}s of {hold}s")
                 elif trading and not gate_ok:
                     c.update(state="blocked", detail=gate_why)
-                elif config.ENTRY_STYLE == "patient":
+                elif self.entry_mode(key) == "patient":
                     px = self._patient_price(books[side], 0.99)
                     c.update(state="go", detail=f"bid {side.upper()} at {px * 100:.0f}¢ (no fee)" if px else
                              f"buy {side.upper()} near {ask * 100:.0f}¢")
