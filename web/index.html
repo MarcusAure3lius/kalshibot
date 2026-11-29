@@ -97,6 +97,10 @@ canvas{display:block;width:100%}
 .c-signal[data-state=confirming] .sigbig{color:var(--amber)}
 .c-signal[data-state=confirming] .sigdot{background:var(--amber)!important;box-shadow:0 0 8px var(--amber)!important;animation:blink 1s steps(2) infinite}
 .c-signal[data-state=blocked] .sigbig{color:var(--down)}
+.c-signal[data-state=pending]{border-color:#33C6FF88}
+.c-signal[data-state=pending] .sigbig{color:var(--cyan)}
+.c-signal[data-state=pending] .sigdot{background:var(--cyan)!important;box-shadow:0 0 8px var(--cyan)!important;animation:blink 1s steps(2) infinite}
+.setup[data-state=pending]{border-color:var(--cyan)} .setup[data-state=pending] .st{color:var(--cyan);border-color:var(--cyan)}
 .c-signal[data-state=in] .sigbig{color:var(--cyan)}
 @keyframes sigflash{50%{background:#0E2A1E;box-shadow:0 0 28px #14E58E55}}
 @keyframes blink{50%{opacity:.2}}
@@ -788,6 +792,13 @@ function renderProfit(){
 function renderBet(){
   const P = S.position, body = $("betBody");
   $("betCard").classList.toggle("has", !!P);
+  const W = (S.pending || [])[0];
+  if (!P && W) {
+    $("betTag").textContent = W.strategy.toUpperCase();
+    body.innerHTML = `<div class="betline"><span class="cy">Waiting to buy</span> ${fmtN(W.shares)} <span class="${W.side === "up" ? "pos" : "neg"}">${W.side.toUpperCase()}</span> @ ${cents(W.price)}</div>
+      <div class="sub">Limit order at the bid, no fee. Cancels in ${Math.ceil(W.left_s)}s if nobody sells.</div>`;
+    return;
+  }
   if (!P) {
     $("betTag").textContent = "";
     const next = (S.setups || []).find(x => x.state === "closed" && x.detail.startsWith("opens"));
@@ -807,7 +818,7 @@ function renderBet(){
     </div>`;
 }
 
-const RANK = {go: 0, confirming: 1, blocked: 2, in: 3, watching: 4, closed: 5, off: 6};
+const RANK = {pending: 0, go: 1, confirming: 2, blocked: 3, in: 4, watching: 5, closed: 6, off: 7};
 function renderSignal(){
   const card = $("sigCard"), list = (S.setups || []).slice().sort((a, b) => RANK[a.state] - RANK[b.state]), s = list[0];
   let state = "idle", big = "–", sub = "", prog = 0;
@@ -815,7 +826,8 @@ function renderSignal(){
   else {
     state = s.state; prog = s.progress;
     const side = (s.side || "").toUpperCase();
-    if (s.state === "go") { big = S.trading ? `BUYING ${side}` : `BUY ${side} NOW`; sub = `${s.name}: ${s.detail}${S.trading ? "" : ". The bot isn't running, so it won't buy."}`; }
+    if (s.state === "pending") { big = `BID PLACED: ${side}`; sub = `${s.name}: ${s.detail}. Waiting for a seller, no fee.`; prog = 0; }
+    else if (s.state === "go") { big = S.trading ? `BUYING ${side}` : `BUY ${side} NOW`; sub = `${s.name}: ${s.detail}${S.trading ? "" : ". The bot isn't running, so it won't buy."}`; }
     else if (s.state === "confirming") { big = `GET READY: ${side}`; sub = `${s.name} signal ${s.detail}`; }
     else if (s.state === "blocked") { big = "SIGNAL BLOCKED"; sub = `${s.name}: ${s.detail}`; }
     else if (s.state === "in") { big = "IN A TRADE"; sub = `${s.name} already bought this window`; }
@@ -835,7 +847,7 @@ function renderSignal(){
 function renderSetups(){
   const L = S.setups || [];
   if (!L.length) { $("setups").innerHTML = `<div class="mut">Checklists appear once the window has prices.</div>`; return; }
-  const label = {go: "BUY", confirming: "CONFIRMING", blocked: "BLOCKED", in: "BOUGHT", watching: "WATCHING", closed: "CLOSED", off: "OFF"};
+  const label = {pending: "ORDER PLACED", go: "BUY", confirming: "CONFIRMING", blocked: "BLOCKED", in: "BOUGHT", watching: "WATCHING", closed: "CLOSED", off: "OFF"};
   $("setups").innerHTML = L.map(x => `<div class="setup" data-state="${x.state}">
       <h5>${esc(x.name)}${x.side ? ` <span class="${x.side === "up" ? "pos" : "neg"}">${x.side.toUpperCase()}</span>` : ""}<span class="st">${label[x.state]}</span></h5>
       <div class="why">${esc(x.detail)}</div>
@@ -854,7 +866,7 @@ function renderAction(){
   $("flashK").textContent = A.kind === "entry" ? `BOUGHT · ${A.strategy.toUpperCase()}` : `CLOSED · ${A.why.replace("-", " ").toUpperCase()}`;
   $("flashV").innerHTML = A.kind === "entry" ? `<span class="${A.side === "up" ? "pos" : "neg"}">${fmtN(A.shares)} ${side}</span> @ ${cents(A.price)}`
     : `Bought ${fmtN(A.shares)} ${side} to lock it in`;
-  $("flashS").textContent = A.kind === "entry" ? `${money(A.cost)} on this bet` : `at ${cents(A.price)}`;
+  $("flashS").textContent = A.kind === "entry" ? `${money(A.cost)} on this bet${A.maker ? " · no fee" : ""}` : `at ${cents(A.price)}`;
   f.classList.remove("show"); void f.offsetWidth; f.classList.add("show");
   const b = $("burst"); b.className = "burst"; void b.offsetWidth; b.className = "burst " + (A.kind === "entry" ? "go" : "exit");
   chime(true);

@@ -40,6 +40,8 @@ class Engine:
         self.last_signal = None
         self.entry_note = "waiting for the first window"
         self.setup_entries = {}
+        self.pending = {}                 # strategy -> patient entry order waiting for a fill
+        self.tries = {}                   # strategy -> unfilled patient orders this window
         self.setups = []                  # per-setup checklist for the dashboard
         self.scan_since = {}
         self.last_action = None           # newest entry/exit, for the dashboard animation
@@ -53,6 +55,7 @@ class Engine:
         self.mkt, self.strike_proxy, self.quotes, self.cooldown = mkt, None, {}, {}
         self.setup_entries = {}
         self.scan_since = {}
+        self.pending, self.tries = {}, {}
         self.p_up = self.p_model = None
         self.exits.reset()
         open_cost = sum(sum(p.cost.values()) for p in self.ex.positions.values())
@@ -171,6 +174,8 @@ class Engine:
 
         # 3. gate
         gate_ok, why = self.rules.can_enter(now, self.risk.account, sigma)
+        fallback = await self._manage_pending(now, books, cands, gate_ok)
+        cands = [o for o in cands if o.strategy not in self.pending]
         if not gate_ok:
             self.entry_note = why
             if cands:
@@ -181,10 +186,13 @@ class Engine:
 
         for o in cands:
             key = (o.strategy, o.side)
-            if now < self.cooldown.get(key, 0):
+            if now < self.cooldown.get(key, 0) and o.strategy not in fallback:
                 continue
             if self.setup_entries.get(o.strategy, 0) >= config.MAX_ENTRIES_PER_SETUP:
                 continue                                     # this setup already fired this window
+            patient = config.ENTRY_STYLE == "patient" and o.strategy not in fallback
+            if patient and self.tries.get(o.strategy, 0) >= config.ENTRY_MAX_TRIES:
+                continue
             other = "down" if o.side == "up" else "up"
             if pos.shares[other] - pos.shares[o.side] >= 1:
                 continue                                     # holding the other side: exits decide, not entries
@@ -198,7 +206,11 @@ class Engine:
                 p_win = p if o.side == "up" else 1 - p
                 usd = min(budget, strategies.size_usd(p_win, o.limit, self.mkt.fees, self.ex.balance,
                                                       self.risk.per_trade_usd(), sigma))
-                shares = math.floor(usd / max(o.limit + self.mkt.fees.per_share(o.limit), 0.01))
+                bid_px = self._patient_price(books[o.side], o.limit) if patient else None
+                if patient and bid_px is None:
+                    continue
+                unit = bid_px if patient else o.limit + self.mkt.fees.per_share(o.limit)
+                shares = math.floor(usd / max(unit, 0.01))
                 if shares < self.mkt.min_size:
                     if not self.ex.live and self.ex.balance < o.limit + self.mkt.fees.per_share(o.limit):
                         self.risk.halt("Out of paper money. Press RESET PAPER in Settings to start over.")
@@ -208,6 +220,10 @@ class Engine:
                 o.shares = shares
                 # 5. send
                 self.last_signal = f"{o.strategy}: {o.reason}"
+                if patient:
+                    await self._place_patient(now, o, bid_px, shares)
+                    self.cooldown[key] = now + 2
+                    continue
                 self.events("signal", f"{o.strategy.title()}: buy {shares:g} {o.side.title()} up to "
                                       f"{o.limit * 100:.1f}¢ ({o.reason})")
                 self.ex.fill_reason = o.reason
@@ -223,7 +239,96 @@ class Engine:
         if config.ENABLE_MAKER and self.rules.window_ok(self.mkt.ticker)[0]:
             await self._requote(now, p, books, left, elapsed)
         elif self.quotes:
-            await self.pull_quotes()
+            await self._drop_quotes()
+
+    # ---------- patient entries ----------
+    def _patient_price(self, book, limit):
+        """Join the bid, or step one tick ahead of it when the spread allows. Never at the ask."""
+        bid, ask = book.best_bid, book.best_ask
+        if ask is None:
+            return None
+        if bid is None:
+            px = ask - self.mkt.tick_at(ask)
+        else:
+            step = self.mkt.tick_at(bid)
+            px = bid + step if bid + step < ask - 1e-9 else bid
+        px = min(px, limit, ask - self.mkt.tick_at(ask))
+        px = self.mkt.floor_price(px)
+        return px if 0 < px < ask - 1e-9 else None
+
+    async def _place_patient(self, now, o, px, shares):
+        pos = self.ex.pos(self.mkt)
+        oid = await self.ex.place_bid(self.mkt, o.side, px, shares, strategy=o.strategy, reason=o.reason,
+                                      ttl=config.ENTRY_WAIT_S + 3)
+        if oid is None:
+            return
+        self.pending[o.strategy] = {"oid": oid, "side": o.side, "price": px, "shares": shares, "limit": o.limit,
+                                    "placed": now, "moved": now, "base": pos.shares[o.side], "counted": 0.0,
+                                    "reason": o.reason}
+        self.events("signal", f"{o.strategy.title()}: bid {shares:g} {o.side.title()} at {px * 100:.1f}¢, "
+                              f"waiting up to {config.ENTRY_WAIT_S}s ({o.reason})")
+
+    def _pending_filled(self, pe):
+        return self.ex.pos(self.mkt).shares[pe["side"]] - pe["base"]
+
+    def _count_fill(self, strat, pe, now):
+        filled = self._pending_filled(pe)
+        new = filled - pe["counted"]
+        if new < 1e-9:
+            return
+        if not pe["counted"]:
+            self.setup_entries[strat] = self.setup_entries.get(strat, 0) + 1
+            self.rules.record_entry(self.mkt.ticker, now)
+            self.rules.confirmed(("momentum", self.mkt.ticker, pe["side"]), False, now, 0)
+        pe["counted"] = filled
+        self._action_id += 1
+        self.last_action = {"id": self._action_id, "t": now, "kind": "entry", "side": pe["side"], "shares": round(filled, 2),
+                            "price": pe["price"], "cost": round(filled * pe["price"], 2), "strategy": strat, "why": "",
+                            "maker": True}
+
+    async def _close_pending(self, strat, now, why):
+        pe = self.pending.pop(strat, None)
+        if not pe:
+            return
+        if pe["oid"] in self.ex.orders:
+            await self.ex.cancel(pe["oid"])
+        self._count_fill(strat, pe, now)
+        if not pe["counted"]:
+            self.tries[strat] = self.tries.get(strat, 0) + 1
+            self.cooldown[(strat, pe["side"])] = now + 3              # brief pause before trying again
+            self.events("info", f"{strat.title()}: bid at {pe['price'] * 100:.1f}¢ not filled ({why})")
+
+    async def _manage_pending(self, now, books, cands, gate_ok):
+        """Check patient orders: book fills, follow the bid up, cancel when stale. Returns setups that
+        should buy at the ask instead (only when ENTRY_FALLBACK_TAKER is on)."""
+        fallback = set()
+        live = {o.strategy: o for o in cands}
+        for strat, pe in list(self.pending.items()):
+            self._count_fill(strat, pe, now)
+            alive = pe["oid"] in self.ex.orders
+            o = live.get(strat)
+            still = o is not None and o.side == pe["side"]
+            expired = now - pe["placed"] >= config.ENTRY_WAIT_S
+            done = pe["counted"] >= pe["shares"] - 1e-9
+            if not alive or done or expired or not still or not gate_ok:
+                why = "filled" if done else "timed out" if expired else "signal gone" if not still else "rules said stop" if not gate_ok else "order ended"
+                await self._close_pending(strat, now, why)
+                if (expired and still and gate_ok and not pe["counted"] and config.ENTRY_FALLBACK_TAKER):
+                    fallback.add(strat)
+                continue
+            new_px = self._patient_price(books[pe["side"]], pe["limit"])     # follow a rising bid
+            if new_px is not None and new_px > pe["price"] + 1e-9 and now - pe["moved"] >= 2:
+                left = pe["shares"] - pe["counted"]
+                await self.ex.cancel(pe["oid"])
+                self._count_fill(strat, pe, now)
+                left = pe["shares"] - pe["counted"]
+                oid = await self.ex.place_bid(self.mkt, pe["side"], new_px, math.floor(left), strategy=strat,
+                                              reason=pe["reason"], ttl=config.ENTRY_WAIT_S + 3) if left >= 1 else None
+                if oid is None:
+                    self.pending.pop(strat, None)
+                    continue
+                pe.update(oid=oid, price=new_px, moved=now)
+        return fallback
 
     def _action(self, kind, o, shares, now):
         self._action_id += 1
@@ -263,6 +368,11 @@ class Engine:
                  "checks": [{"label": l, "ok": bool(ok), "val": v} for l, ok, v in checks]}
             if not enabled:
                 c.update(state="off", detail="turned off in Settings")
+            elif key in self.pending:
+                pe = self.pending[key]
+                c.update(state="pending", side=pe["side"],
+                         detail=f"bid {pe['shares']:g} at {pe['price'] * 100:.0f}¢, "
+                                f"{max(0, config.ENTRY_WAIT_S - (now - pe['placed'])):.0f}s left to fill")
             elif self.setup_entries.get(key, 0) >= config.MAX_ENTRIES_PER_SETUP:
                 c.update(state="in", detail="bought this window")
             elif not t_open:
@@ -279,9 +389,13 @@ class Engine:
                     c.update(state="confirming", detail=f"holding {held:.0f}s of {hold}s")
                 elif trading and not gate_ok:
                     c.update(state="blocked", detail=gate_why)
+                elif config.ENTRY_STYLE == "patient":
+                    px = self._patient_price(books[side], 0.99)
+                    c.update(state="go", detail=f"bid {side.upper()} at {px * 100:.0f}¢ (no fee)" if px else
+                             f"buy {side.upper()} near {ask * 100:.0f}¢")
                 else:
                     c.update(state="go", detail=f"buy {side.upper()} up to {min(ask + config.MAX_SLIPPAGE, 0.99) * 100:.0f}¢")
-            if c["state"] != "go" and c["state"] != "confirming":
+            if c["state"] not in ("go", "confirming", "pending"):
                 if c["state"] != "watching":
                     self.scan_since.pop(key, None)
             return c
@@ -332,6 +446,11 @@ class Engine:
 
     # ---------- maker ----------
     async def pull_quotes(self):
+        await self._drop_quotes()
+        for strat in list(self.pending):
+            await self._close_pending(strat, self._now or 0, "standing aside")
+
+    async def _drop_quotes(self):
         for oid, _, _ in self.quotes.values():
             await self.ex.cancel(oid)
         self.quotes = {}

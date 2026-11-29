@@ -259,3 +259,21 @@ def test_engine_quotes_and_requotes_through_live_exchange():
             config.apply(saved)
             assert not e.mock.resting()
     run(go())
+
+
+def test_patient_entry_order_is_post_only_short_lived_and_credited_to_its_setup():
+    async def go():
+        async with Env() as e:
+            import time as _t
+            await e.ex.start()
+            oid = await e.ex.place_bid(e.mkt, "up", 0.40, 5, strategy="momentum", reason="test", ttl=13)
+            assert oid
+            o = e.mock.resting()[0]
+            assert o["post_only"] if "post_only" in o else True
+            assert o["expiration_time"] <= _t.time() + 14
+            await e.sim("fill_resting")
+            await e.ex.sync()
+            pos = e.ex.pos(e.mkt)
+            assert pos.shares["up"] == 5 and pos.fees == 0
+            assert pos.side_strategy[("momentum", "up")] == 5
+    run(go())

@@ -163,7 +163,7 @@ def test_momentum_entry_then_take_profit_then_settle():
         def learn_basis(self, *a): pass
 
     async def go():
-        with cfg(ENABLE_MOMENTUM=True, ENABLE_LATE_FAV=False, ENABLE_MAKER=False, MOM_CONFIRM_S=20,
+        with cfg(ENTRY_STYLE="instant", ENABLE_MOMENTUM=True, ENABLE_LATE_FAV=False, ENABLE_MAKER=False, MOM_CONFIRM_S=20,
                  TRADE_HOURS="00:00-23:59", TRADE_DAYS="Mon,Tue,Wed,Thu,Fri,Sat,Sun", BLACKOUTS="",
                  VOL_MIN_BP=0.0, MIN_DEPTH=10, PACE_BUDGET=False, TAKE_PROFIT=0.10, SIZING_MODE="fixed"):
             ex = PaperExchange(quiet); risk = RiskManager(ex.balance)
@@ -204,7 +204,7 @@ def test_each_setup_fires_once_per_window():
         def learn_basis(self, *a): pass
 
     async def go():
-        with cfg(ENABLE_MOMENTUM=False, ENABLE_LATE_FAV=True, ENABLE_MAKER=False, BLACKOUTS="", VOL_MIN_BP=0.0,
+        with cfg(ENTRY_STYLE="instant", ENABLE_MOMENTUM=False, ENABLE_LATE_FAV=True, ENABLE_MAKER=False, BLACKOUTS="", VOL_MIN_BP=0.0,
                  MIN_DEPTH=10, PACE_BUDGET=False, MAX_TRADES_PER_WINDOW=3, MAX_ENTRIES_PER_SETUP=1, ENABLE_EXITS=False):
             ex = PaperExchange(quiet); s = PriceSampler(); s.seed_vol(4e-5)
             for i in range(200):
@@ -353,3 +353,81 @@ def test_profit_by_period():
     p = j.periods(now, "paper")
     assert p["today"]["pnl"] == 2.0 and p["week"]["pnl"] == 1.0 and p["all"]["pnl"] == 6.0 and p["all"]["windows"] == 3
     assert j.periods(now, "live")["today"]["pnl"] == 9.0
+
+
+# ---------------- patient (maker) entries ----------------
+def _engine_at_minute5():
+    from bot.engine import Engine
+    from bot.model import PriceSampler
+
+    class Feed:
+        calibrated, basis = True, 0.0
+        def learn_basis(self, *a): pass
+    ex = PaperExchange(quiet); s = PriceSampler(); s.seed_vol(4e-5)
+    for i in range(200):
+        s.add(60000.0, now=MKT.open - 70 + i)
+    return ex, Engine(ex, RiskManager(ex.balance), s, Feed())
+
+
+def _trade(side_bought, price, size, ticker="KXBTC15M-D", when=None):
+    """A Kalshi print where someone sold into bids on `side_bought` at `price`."""
+    from datetime import datetime, timezone
+    iso = datetime.fromtimestamp(when or time.time() + 5, timezone.utc).isoformat().replace("+00:00", "Z")
+    up = side_bought == "up"
+    return {"ticker": ticker, "taker_side": "no" if up else "yes", "yes_price_dollars": str(price if up else 1 - price),
+            "no_price_dollars": str(1 - price if up else price), "count_fp": str(size), "created_time": iso, "trade_id": "x"}
+
+
+def test_patient_entry_bids_without_fee_and_fills_as_maker():
+    async def go():
+        with cfg(ENTRY_STYLE="patient", ENTRY_WAIT_S=10, ENABLE_MOMENTUM=True, ENABLE_LATE_FAV=False, MOM_CONFIRM_S=0,
+                 BLACKOUTS="", VOL_MIN_BP=0.0, MIN_DEPTH=10, PACE_BUDGET=False, PAPER_QUEUE_FACTOR=1.0):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            calm = {"up": book(.67, .70), "down": book(.30, .33)}
+            await eng.step(MKT.open + 300, 60120.0, calm)
+            pe = eng.pending["momentum"]
+            assert pe["price"] == 0.68 and ex.pos(MKT).shares["up"] == 0          # one tick above the bid, below the ask
+            assert list(ex.orders.values())[0]["strategy"] == "momentum"
+            ex.on_trade(_trade("up", 0.68, 100))                                   # someone sells into our bid
+            await eng.step(MKT.open + 303, 60120.0, calm)
+            pos = ex.pos(MKT)
+            assert pos.shares["up"] == pe["shares"] and pos.fees == 0              # maker: no fee
+            assert abs(pos.cost["up"] - pe["shares"] * 0.68) < 1e-9                # paid our bid, not the 70c ask
+            assert "momentum" not in eng.pending and eng.setup_entries["momentum"] == 1
+            assert eng.last_action["kind"] == "entry" and eng.last_action["price"] == 0.68
+    asyncio.run(go())
+
+
+def test_patient_entry_times_out_and_follows_a_rising_bid():
+    async def go():
+        with cfg(ENTRY_STYLE="patient", ENTRY_WAIT_S=10, ENTRY_MAX_TRIES=2, ENTRY_FALLBACK_TAKER=False, ENABLE_MOMENTUM=True,
+                 ENABLE_LATE_FAV=False, MOM_CONFIRM_S=0, BLACKOUTS="", VOL_MIN_BP=0.0, MIN_DEPTH=10, PACE_BUDGET=False):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            await eng.step(MKT.open + 300, 60120.0, {"up": book(.67, .70), "down": book(.30, .33)})
+            assert eng.pending["momentum"]["price"] == 0.68
+            await eng.step(MKT.open + 303, 60120.0, {"up": book(.68, .71), "down": book(.29, .32)})
+            assert eng.pending["momentum"]["price"] == 0.69 and len(ex.orders) == 1   # moved up, one order only
+            await eng.step(MKT.open + 311, 60120.0, {"up": book(.68, .71), "down": book(.29, .32)})
+            assert "momentum" not in eng.pending and not ex.orders and eng.tries["momentum"] == 1
+            assert ex.pos(MKT).shares["up"] == 0                                    # skipped, never paid the ask
+            await eng.step(MKT.open + 314, 60120.0, {"up": book(.67, .70), "down": book(.30, .33)})
+            assert "momentum" in eng.pending                                        # second try
+            await eng.step(MKT.open + 316, 60120.0, {"up": book(.40, .42), "down": book(.58, .60)})
+            assert "momentum" not in eng.pending and not ex.orders                  # signal gone: cancelled
+    asyncio.run(go())
+
+
+def test_patient_entry_can_fall_back_to_the_ask():
+    async def go():
+        with cfg(ENTRY_STYLE="patient", ENTRY_WAIT_S=10, ENTRY_FALLBACK_TAKER=True, ENABLE_MOMENTUM=True, ENABLE_LATE_FAV=False,
+                 MOM_CONFIRM_S=0, BLACKOUTS="", VOL_MIN_BP=0.0, MIN_DEPTH=10, PACE_BUDGET=False):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            calm = {"up": book(.67, .70), "down": book(.30, .33)}
+            await eng.step(MKT.open + 300, 60120.0, calm)
+            await eng.step(MKT.open + 311, 60120.0, calm)
+            pos = ex.pos(MKT)
+            assert pos.shares["up"] >= 1 and pos.fees > 0                          # bought at the ask, paid the fee
+    asyncio.run(go())

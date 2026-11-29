@@ -427,6 +427,9 @@ class Bot:
             "perf": self.journal.stats(),
             "periods": self.journal.periods(now, "paper" if not self.ex.live else self.ex_mode),
             "setups": self.engine.setups,
+            "pending": [{"strategy": k, "side": v["side"], "price": v["price"], "shares": v["shares"],
+                         "filled": v["counted"], "left_s": max(0, config.ENTRY_WAIT_S - (now - v["placed"]))}
+                        for k, v in self.engine.pending.items()],
             "position": self._position(m, b),
             "last_action": self.engine.last_action,
             "tape": list(self.tape)[:25],

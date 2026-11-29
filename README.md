@@ -152,6 +152,14 @@ Every half second the bot runs the same checklist, in this order:
      profit lock, the losing-streak pause and the daily trade cap are off, and up to 4 trades
      can be open per window. It keeps going until you press STOP or the paper money runs out.
      Demo and Live always use every rule.
+   - **Patient entries** (default): instead of paying the asking price, the bot posts a
+     limit order one cent above the best bid (never at the ask) and waits up to 10 seconds.
+     If the bid rises it follows it up, but never past the setup's price limit. If nobody
+     sells to it, it cancels and skips the trade (up to 3 tries per setup per window).
+     Makers pay no fee on these markets and don't pay the spread, which saves about
+     2-3¢ per contract. Set Entry style to "instant" in Settings > Entries to take the
+     ask instead, or turn on the fallback to buy at the ask when a bid doesn't fill.
+     Exits always take the ask, because getting out fast matters more there.
 4. **Size.** Fixed (5% of the account), volatility-scaled (smaller when BTC is wild) or
    fractional Kelly, never above 5% per trade or 15% per window. Every order has a price
    limit 1¢ above the ask, so it never chases.

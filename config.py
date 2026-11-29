@@ -54,6 +54,10 @@ FIELDS = [
     ("MOM_MIN_PRICE", 0.55, "Momentum: lowest price to pay ($)", "", "Entries"),
     ("MOM_MAX_PRICE", 0.80, "Momentum: highest price to pay ($)", "", "Entries"),
     ("MOM_CONFIRM_S", 20, "Momentum: signal must hold for (s)", "Waits for confirmation instead of jumping on the first tick.", "Entries"),
+    ("ENTRY_STYLE", "patient", "How entries buy: patient or instant", "patient = post a limit order at the bid and wait (no fee, no spread). instant = take the ask right away (pays the spread and the taker fee).", "Entries"),
+    ("ENTRY_WAIT_S", 10, "Patient entry: wait for a fill (s)", "If the order hasn't filled by then it's cancelled.", "Entries"),
+    ("ENTRY_MAX_TRIES", 3, "Patient entry: tries per setup per window", "After this many unfilled orders the setup sits out the window.", "Entries"),
+    ("ENTRY_FALLBACK_TAKER", False, "Patient entry: buy at the ask if it doesn't fill", "Off = skip the trade instead of paying up.", "Entries"),
     ("MOM_MIN_EDGE", 0.02, "Momentum: required value ($ per contract)", "Model chance minus price minus fee must be at least this, so it never overpays.", "Entries"),
     ("TREND_LOOKBACK_S", 60, "Trend check: look back (s)", "Entries need BTC's recent move to agree with the trade.", "Entries"),
     ("MOM_SPIKE_Z", 3.0, "Momentum: skip after a spike bigger than (std devs)", "Doesn't chase sudden jumps; waits for them to settle.", "Entries"),
@@ -153,6 +157,8 @@ def apply(values):
         g["MODE"] = "paper"
     if g["SIZING_MODE"] not in ("fixed", "vol", "kelly"):
         g["SIZING_MODE"] = "fixed"
+    if g["ENTRY_STYLE"] not in ("patient", "instant"):
+        g["ENTRY_STYLE"] = "patient"
 
 
 def current():

@@ -80,9 +80,10 @@ class PaperExchange:
         return order.shares - left
 
     # ---------- maker ----------
-    async def place_bid(self, mkt, side, price, shares):
+    async def place_bid(self, mkt, side, price, shares, strategy="maker", reason="maker bid", ttl=None):
         oid = next(self._ids)
-        self.orders[oid] = dict(mkt=mkt, side=side, price=price, left=shares, placed=time.time())
+        self.orders[oid] = dict(mkt=mkt, side=side, price=price, left=shares, placed=time.time(),
+                                strategy=strategy, reason=reason)
         return oid
 
     async def cancel(self, oid):
@@ -107,7 +108,8 @@ class PaperExchange:
             fill = min(o["left"], round(avail, 2))
             if fill <= 0:
                 continue
-            self._record_fill(o["mkt"], side, fill, o["price"], "maker", taker=False)
+            self.fill_reason = o.get("reason", "maker bid")
+            self._record_fill(o["mkt"], side, fill, o["price"], o.get("strategy", "maker"), taker=False)
             o["left"] -= fill
             size -= fill
             if o["left"] <= 1e-9:
@@ -284,7 +286,7 @@ class KalshiExchange(PaperExchange):
             self._record_fill(mkt, order.side, got, round(price, 4), order.strategy, taker=True, fee=fee)
         return got
 
-    async def place_bid(self, mkt, side, price, shares):
+    async def place_bid(self, mkt, side, price, shares, strategy="maker", reason="maker bid", ttl=None):
         if time.time() < self.paused_until:
             return None
         self.markets[mkt.ticker] = mkt
@@ -296,7 +298,7 @@ class KalshiExchange(PaperExchange):
             group = await self._group(mkt)
             r = await self.client.place(mkt, side, price, count, "good_till_canceled", post_only=True,
                                         client_id=cid, group_id=group,
-                                        expiration=min(int(time.time()) + config.QUOTE_TTL_S, mkt.close - 5))
+                                        expiration=min(int(time.time()) + (ttl or config.QUOTE_TTL_S), mkt.close - 5))
         except KalshiError as e:
             if not e.outcome_unknown:
                 self._handle(e, "Bid")
@@ -308,7 +310,7 @@ class KalshiExchange(PaperExchange):
                  "remaining_count": found.get("remaining_count_fp")}
         if fnum(r.get("remaining_count"), count) <= 0 and fnum(r.get("fill_count")) <= 0:
             return None
-        oid = await super().place_bid(mkt, side, price, count)
+        oid = await super().place_bid(mkt, side, price, count, strategy, reason)
         self.orders[oid]["left"] = fnum(r.get("remaining_count"), count)
         self.remote[oid] = r["order_id"]
         return oid
@@ -375,6 +377,9 @@ class KalshiExchange(PaperExchange):
             n = fnum(f.get("count_fp") or f.get("count"))
             local = next((k for k, v in self.remote.items() if v == f.get("order_id")), None)
             strategy = "maker" if not f.get("is_taker") else "taker"
+            if local in self.orders:
+                strategy = self.orders[local].get("strategy", strategy)
+                self.fill_reason = self.orders[local].get("reason", "")
             self._record_fill(mkt, side, n, round(fill_price(f, side), 4), strategy,
                               taker=bool(f.get("is_taker")), fee=fnum(f.get("fee_cost")))
             if local in self.orders:
