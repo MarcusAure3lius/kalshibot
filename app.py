@@ -60,6 +60,22 @@ async def _update_loop():
         await asyncio.sleep(1800)
 
 
+async def open_history(_):
+    """Open the trade history folder in File Explorer / Finder."""
+    import subprocess
+    config.ensure_history()
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(config.HISTORY_DIR)            # noqa: only ever this one folder
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", config.HISTORY_DIR])
+        else:
+            subprocess.Popen(["xdg-open", config.HISTORY_DIR])
+        return web.json_response({"ok": True, "path": config.HISTORY_DIR})
+    except Exception as e:
+        return web.json_response({"ok": False, "error": f"Couldn't open it: {e}", "path": config.HISTORY_DIR})
+
+
 async def safety_page(_):
     return web.FileResponse(os.path.join(WEB, "safety.html"), headers={"Cache-Control": "no-store"})
 
@@ -251,7 +267,7 @@ def main():
                     web.get("/api/settings", get_settings), web.post("/api/settings", post_settings),
                     web.post("/api/keys", post_keys), web.post("/api/reset-paper", reset_paper),
                     web.post("/api/live/check", live_check), web.post("/api/live/test-order", live_test_order),
-                    web.post("/api/live/transfer", live_transfer), web.post("/api/panic", panic), web.post("/api/update/check", update_check), web.post("/api/update/apply", update_apply),
+                    web.post("/api/live/transfer", live_transfer), web.post("/api/panic", panic), web.post("/api/update/check", update_check), web.post("/api/history/open", open_history), web.post("/api/update/apply", update_apply),
                     web.static("/static", WEB)])
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)

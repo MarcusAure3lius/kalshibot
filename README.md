@@ -44,6 +44,24 @@ Below that:
 - **How each setup is doing**: win rate, profit factor, and profit by setup.
 - **Rules, price feeds and settled windows**: click to open.
 
+## Your trade history is permanent
+
+Everything is saved in **Documents\kalbot-history** (on Mac, Documents/kalbot-history),
+outside the bot's own folder, so updates, re-downloads or deleting the bot never erase it:
+
+```
+trades.csv         one row per settled window (result, cost, fees, profit, balance, mode)
+journal.csv        one row per trade (setup, side, price, fee, why, price move after, profit)
+activity.jsonl     everything the bot did, in order
+paper_state.json   the paper balance and any open paper bets
+```
+
+After a restart or update, the paper balance, open bets, settled windows, stats and recent
+activity all come back. Open bets from before the restart still settle normally. RESET PAPER
+starts a fresh paper balance but keeps the history. Settings > Account > Trade history has a
+button that opens the folder. Older versions kept trades.csv in the bot's folder; the first
+start copies it over.
+
 ## Money safety
 
 kalbot **cannot deposit from or withdraw to your bank or card**. It has no code for it, and every

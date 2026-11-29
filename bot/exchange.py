@@ -22,6 +22,25 @@ class Position:
         self.fills = 0
 
 
+def position_to_dict(p):
+    return {"shares": p.shares, "cost": p.cost, "fees": p.fees, "fills": p.fills,
+            "by_strategy": dict(p.by_strategy),
+            "side_strategy": {f"{k[0]}|{k[1]}": v for k, v in p.side_strategy.items()}}
+
+
+def position_from_dict(d):
+    p = Position()
+    p.shares = {k: float(v) for k, v in d.get("shares", {}).items()}
+    p.cost = {k: float(v) for k, v in d.get("cost", {}).items()}
+    p.fees = float(d.get("fees", 0))
+    p.fills = int(d.get("fills", 0))
+    p.by_strategy.update(d.get("by_strategy", {}))
+    for k, v in d.get("side_strategy", {}).items():
+        strat, _, side = k.rpartition("|")
+        p.side_strategy[(strat, side)] = v
+    return p
+
+
 class PaperExchange:
     live = False
 

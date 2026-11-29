@@ -2,6 +2,9 @@
 and the 60s pre-window average is ready; the Start button switches trading on and off."""
 import asyncio
 import collections
+import csv
+import json
+import types
 import os
 import time
 
@@ -49,6 +52,12 @@ class Bot:
         self.fees = None
         self.pending_settle = set()
         self.official_checks = collections.deque(maxlen=20)   # (ticker, official, ours)
+        self.since = int(time.time())                  # account stats count from here
+        self.ex.on_fill = self.engine._on_fill
+        self._saved = None
+        config.ensure_history()
+        self._load_activity()
+        self._load_paper()
 
     # ---------- events ----------
     def event(self, kind, text, **data):
@@ -58,11 +67,106 @@ class Bot:
         line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{kind}] {text}"
         print(line)
         try:
+            with open(config.ACTIVITY_FILE, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"t": round(time.time(), 2), "kind": kind, "text": text,
+                                    "mode": getattr(self, "ex_mode", "paper")}) + "\n")
+        except OSError:
+            pass
+        try:
             os.makedirs(config.LOG_DIR, exist_ok=True)
             with open(os.path.join(config.LOG_DIR, f"kalbot-{time.strftime('%Y-%m-%d')}.log"), "a") as f:
                 f.write(line + "\n")
         except OSError:
             pass
+
+    # ---------- permanent history ----------
+    def _load_activity(self):
+        """Bring back the last activity lines so the blotter isn't empty after a restart or update."""
+        try:
+            with open(config.ACTIVITY_FILE, encoding="utf-8") as f:
+                tail = collections.deque(f, maxlen=150)
+            for line in tail:
+                try:
+                    e = json.loads(line)
+                    self.events.appendleft({"t": e["t"], "kind": e["kind"], "text": e["text"]})
+                except (ValueError, KeyError):
+                    continue
+        except OSError:
+            pass
+
+    def _history_rows(self, mode, since=0):
+        rows = []
+        try:
+            with open(config.TRADE_LOG, newline="") as f:
+                for r in csv.DictReader(f):
+                    try:
+                        if (r.get("mode") or "paper") != mode or float(r["time"]) < since:
+                            continue
+                        rows.append({"time": int(float(r["time"])), "ticker": r["ticker"], "winner": r["winner"],
+                                     "up": float(r.get("up") or 0), "down": float(r.get("down") or 0),
+                                     "cost": float(r.get("cost") or 0), "fees": float(r.get("fees") or 0),
+                                     "paired": float(r.get("paired") or 0), "payout": float(r.get("payout") or 0),
+                                     "pnl": float(r["pnl"]), "balance": float(r.get("balance") or 0), "mode": mode})
+                    except (KeyError, ValueError):
+                        continue
+        except OSError:
+            pass
+        return rows[-300:]
+
+    def _load_paper(self):
+        """Paper account survives restarts and updates: balance, open bets and settled windows."""
+        try:
+            with open(config.STATE_FILE) as f:
+                st = json.load(f)
+        except (OSError, ValueError):
+            return
+        from bot.exchange import position_from_dict
+        self.ex.balance = float(st.get("balance", self.ex.balance))
+        self.start_balance = float(st.get("start_balance", self.ex.balance))
+        self.since = float(st.get("since", self.since))
+        for tk, d in (st.get("positions") or {}).items():
+            self.ex.positions[tk] = position_from_dict(d)
+        for f in st.get("open_fills") or []:
+            self.journal.add_fill(f)
+        self.ex.settled = self._history_rows("paper", self.since)
+        self.risk = RiskManager(self.ex.balance, self.event)
+        self.engine.risk = self.risk
+        n = len(self.ex.positions)
+        self.event("info", f"Restored paper account: balance ${self.ex.balance:.2f}, "
+                           f"{len(self.ex.settled)} settled windows" + (f", {n} open bet{'s' * (n > 1)}" if n else ""))
+
+    def _save_paper(self):
+        if self.ex.live:
+            return
+        from bot.exchange import position_to_dict
+        st = {"balance": round(self.ex.balance, 6), "start_balance": self.start_balance, "since": self.since,
+              "positions": {tk: position_to_dict(p) for tk, p in self.ex.positions.items()
+                            if p.shares["up"] > 0 or p.shares["down"] > 0},
+              "open_fills": [{k: v for k, v in f.items() if k not in ("id", "historic")}
+                             for f in self.journal.fills if f.get("pnl") is None and not f.get("historic")],
+              "saved": time.time()}
+        blob = json.dumps(st, default=float)
+        if blob.split('"saved"')[0] == (self._saved or "").split('"saved"')[0]:
+            return
+        try:
+            tmp = config.STATE_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                f.write(blob)
+            os.replace(tmp, config.STATE_FILE)            # never leaves a half-written file
+            self._saved = blob
+        except OSError:
+            pass
+
+    async def _settle_restored(self):
+        """Settle open bets that were restored from before a restart, once Kalshi has the result."""
+        for _ in range(60):
+            if self.engine.mkt:
+                break
+            await asyncio.sleep(1)
+        cur = self.engine.mkt.ticker if self.engine.mkt else None
+        for tk in list(self.ex.positions):
+            if tk != cur:
+                asyncio.create_task(self._settle(types.SimpleNamespace(ticker=tk, close=0)))
 
     # ---------- lifecycle ----------
     async def run(self):
@@ -80,6 +184,7 @@ class Bot:
             self.fees = FeeSchedule()
         self.status = "Watching the market. Press Start to trade."
         self.event("info", "Connected to market data")
+        asyncio.create_task(self._settle_restored())
         await asyncio.gather(self.feed.run(), self._sample_loop(), self._market_loop(),
                              self._book_loop(), self._trades_loop(), self._trade_loop())
 
@@ -93,6 +198,8 @@ class Bot:
                 await self.ex.cancel_market(self.engine.mkt) if self.engine.mkt else None
                 if mode == "paper":
                     self.ex = PaperExchange(self.event)
+                    self.ex_mode = "paper"
+                    self._load_paper()
                 else:
                     if not config.KALSHI_KEY_ID:
                         raise RuntimeError("Add your Kalshi API key in Settings first.")
@@ -104,7 +211,10 @@ class Bot:
                 self.ex_mode = mode
                 self.risk = RiskManager(self.ex.balance, self.event)
                 self.engine.ex, self.engine.risk = self.ex, self.risk
-                self.start_balance = self.ex.balance
+                if mode != "paper":
+                    self.start_balance = self.ex.balance
+                    self.since = int(time.time())
+                    self.ex.settled = self._history_rows(mode)
                 self.engine.mkt = None                          # re-pick market on this exchange
             elif self.ex.live:
                 await self.ex.start()
@@ -204,7 +314,10 @@ class Bot:
         self.risk = RiskManager(self.ex.balance, self.event)
         self.engine.ex, self.engine.risk = self.ex, self.risk
         self.start_balance = self.ex.balance
+        self.since = int(time.time())
         self.equity.clear()
+        self._saved = None
+        self._save_paper()
         self.event("info", f"Paper account reset to ${self.ex.balance:.2f}")
         return True
 
@@ -296,6 +409,7 @@ class Bot:
                 self.event("warn", f"Engine error: {e}")
             if now - last_tick >= 1:
                 last_tick = now
+                self._save_paper()
                 self.rec.tick(raw, books)
                 up = books["up"]
                 mid = (up.best_bid + up.best_ask) / 2 if up.best_bid and up.best_ask else None
@@ -323,6 +437,7 @@ class Bot:
                     self.rules.record_window(pnl, self.risk.account)
                     if self.ex.settled:
                         self.journal.on_settle(self.ex.settled[-1])
+                    self._save_paper()
                     self.event("settle", f"{mkt.ticker} settled {winner.title()}: "
                                          f"{'+' if pnl >= 0 else '-'}${abs(pnl):.2f}{off}")
                 return
@@ -379,9 +494,9 @@ class Bot:
         (history, stats, the full price path) so frequent updates stay small and smooth."""
         m, b = self.engine.mkt, self.books
         now = time.time()
-        rows = list(self.ex.settled)[-30:]
+        rows = list(self.ex.settled)[-50:]
         pnl_total = sum(r["pnl"] for r in rows)
-        traded = [r for r in self.ex.settled]
+        traded = [r for r in self.ex.settled if r.get("time", 0) >= self.since]
         win = None
         if m:
             pos = self.ex.positions.get(m.ticker)
@@ -433,6 +548,7 @@ class Bot:
             "last_action": self.engine.last_action,
             "tape": list(self.tape)[:25],
             "light": light,
+            "history_dir": config.HISTORY_DIR,
         }
         if not light:
             out.update({

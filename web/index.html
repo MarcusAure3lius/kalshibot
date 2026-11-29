@@ -625,6 +625,12 @@ function buildSettings(){
       <div class="row"><button class="btn pri" id="saveKey">SAVE KEY</button><span class="note" id="keyNote">Stored only on this computer.</span></div>
     </div>
     <div class="box">
+      <h4>TRADE HISTORY</h4>
+      <p>Every trade, settled window and bot action is saved permanently in this folder, outside the bot's own folder, so updates and re-downloads never erase it. The paper balance and any open paper bets are saved too and come back after a restart. Reset Paper starts a new paper balance but keeps the history.</p>
+      <dl><dt>Folder</dt><dd style="word-break:break-all;text-align:right">${esc((S && S.history_dir) || "–")}</dd></dl>
+      <div class="row"><button class="btn" id="openHist">OPEN FOLDER</button><span class="note" id="histNote">trades.csv · journal.csv · activity.jsonl</span></div>
+    </div>
+    <div class="box">
       <h4>UPDATES</h4>
       <p>kalbot updates itself: each time you run start.bat it gets the newest version, and you can update from here any time it isn't trading. Your key, settings and history are always kept.</p>
       <dl id="updInfo"></dl>
@@ -650,6 +656,10 @@ function buildSettings(){
     };
     $("updApply").onclick = applyUpdate;
   }
+  if ($("openHist")) $("openHist").onclick = async () => {
+    const r = await fetch("/api/history/open", {method: "POST"}).then(r => r.json()).catch(() => ({error: "The bot didn't respond."}));
+    $("histNote").textContent = r.ok ? "Opened." : (r.error || "Couldn't open it.") + (r.path ? ` Path: ${r.path}` : "");
+  };
   if ($("soundOn")) $("soundOn").onchange = e => { store.set("sound", e.target.checked ? "1" : "0"); if (e.target.checked) chime(true); };
   if ($("saveKey")) $("saveKey").onclick = saveKey;
   if ($("chkBtn")) {
@@ -714,7 +724,7 @@ async function saveKey(){
   const r = await fetch("/api/keys", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({key_id: $("keyId").value, pem: $("pem").value})}).then(r => r.json());
   if (r.ok) { await loadSettings(); setNote("Key saved.", "ok"); } else { $("keyNote").textContent = r.error; $("keyNote").className = "note err"; }
 }
-$("resetPaper").onclick = async () => { const r = await fetch("/api/reset-paper", {method: "POST"}).then(r => r.json()); setNote(r.ok ? "Paper account reset." : r.error, r.ok ? "ok" : "err"); };
+$("resetPaper").onclick = async () => { if (!confirm("Start a new paper balance? Your trade history is kept.")) return; const r = await fetch("/api/reset-paper", {method: "POST"}).then(r => r.json()); setNote(r.ok ? "Paper account reset." : r.error, r.ok ? "ok" : "err"); };
 function openDrawer(o){
   $("drawer").classList.toggle("open", o); $("scrim").classList.toggle("open", o); $("drawer").setAttribute("aria-hidden", !o);
   if (o) { buildSettings(); $("closeSettings").focus(); }

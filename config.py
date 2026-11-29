@@ -8,9 +8,37 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 SETTINGS_FILE = os.path.join(ROOT, "settings.json")
 KEY_FILE = os.path.join(ROOT, "keys", "kalshi_private_key.pem")
 DATA_DIR = os.path.join(ROOT, "data")
-TRADE_LOG = os.path.join(ROOT, "trades.csv")
-JOURNAL_FILE = os.path.join(ROOT, "journal.csv")
 LOG_DIR = os.path.join(ROOT, "logs")
+
+
+def _default_history_dir():
+    """Trade history lives OUTSIDE the bot's folder, so updates, re-downloads or deleting the
+    folder never touch it. Windows/Mac: Documents/kalbot-history."""
+    home = os.path.expanduser("~")
+    docs = os.path.join(home, "Documents")
+    return os.path.join(docs if os.path.isdir(docs) else home, "kalbot-history")
+
+
+HISTORY_DIR = os.environ.get("KALBOT_HISTORY_DIR") or _default_history_dir()
+TRADE_LOG = os.path.join(HISTORY_DIR, "trades.csv")          # one row per settled window
+JOURNAL_FILE = os.path.join(HISTORY_DIR, "journal.csv")      # one row per fill
+ACTIVITY_FILE = os.path.join(HISTORY_DIR, "activity.jsonl")  # everything the bot did, in order
+STATE_FILE = os.path.join(HISTORY_DIR, "paper_state.json")   # paper balance and open positions
+
+
+def ensure_history():
+    """Create the history folder and bring over files from older versions that kept them in
+    the bot's own folder (copied, never moved, so nothing can be lost)."""
+    import shutil
+    try:
+        os.makedirs(HISTORY_DIR, exist_ok=True)
+        for name in ("trades.csv", "journal.csv"):
+            old, new = os.path.join(ROOT, name), os.path.join(HISTORY_DIR, name)
+            if os.path.exists(old) and not os.path.exists(new):
+                shutil.copy2(old, new)
+        return True
+    except OSError:
+        return False
 
 # ---------------- Fixed ----------------
 API = {"live": "https://api.elections.kalshi.com/trade-api/v2",
