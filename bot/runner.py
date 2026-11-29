@@ -39,6 +39,8 @@ class Bot:
         self.books_ts = 0.0
         self.path = collections.deque(maxlen=1200)       # (t, price, p_model, up_mid)
         self.equity = collections.deque(maxlen=500)
+        self.btc_hist = collections.deque(maxlen=1440)    # (t, price) every 10s = 4 hours
+        self.tape = collections.deque(maxlen=40)          # recent real Kalshi trades in this window
         self.start_balance = self.ex.balance
         self.seen_trades = collections.deque(maxlen=3000)
         self._seen = set()
@@ -225,6 +227,7 @@ class Bot:
                         await self.engine.set_market(new)
                         self.rec.market(new)
                         self.path.clear()
+                        self.tape.clear()
                         self.books = None
                         if old:
                             asyncio.create_task(self._settle(old))
@@ -264,6 +267,7 @@ class Bot:
                         if len(self._seen) > 2500:
                             self._seen = set(self.seen_trades)
                         self.rec.trade(t)
+                        self._tape_add(t)
                         if self.trading:
                             self.ex.on_trade(t)
                 except Exception as e:
@@ -287,6 +291,7 @@ class Bot:
                         last_sync = now
                 else:
                     self.engine.estimate(now, raw, books) if now < m.close else None
+                self.engine.scan(now, raw, books, self.trading and self.feed.calibrated)
             except Exception as e:
                 self.event("warn", f"Engine error: {e}")
             if now - last_tick >= 1:
@@ -295,6 +300,8 @@ class Bot:
                 up = books["up"]
                 mid = (up.best_bid + up.best_ask) / 2 if up.best_bid and up.best_ask else None
                 self.path.append((round(now, 1), round(self.feed.price, 2), self.engine.p_up, mid))
+                if not self.btc_hist or now - self.btc_hist[-1][0] >= 10:
+                    self.btc_hist.append((round(now), round(self.feed.price, 2)))
                 if not self.equity or now - self.equity[-1][0] > 30:
                     self.equity.append((now, round(self._equity_now(), 2)))
 
@@ -321,6 +328,37 @@ class Bot:
                 return
             await asyncio.sleep(15)
         self.event("warn", f"{mkt.ticker} not settled after 30 min")
+
+    def _tape_add(self, t):
+        """Real Kalshi trades for the dashboard: who bought which side, how many, at what price."""
+        try:
+            side = "up" if t.get("taker_side") == "yes" else "down"
+            price = float(t["yes_price_dollars"] if side == "up" else t["no_price_dollars"])
+            size = float(t.get("count_fp") or t.get("count") or 0)
+            from bot.exchange import _iso_ts
+            self.tape.appendleft({"t": _iso_ts(t.get("created_time")), "side": side, "price": price,
+                                  "size": size, "usd": round(size * price, 2)})
+        except (KeyError, ValueError, TypeError):
+            pass
+
+    def _position(self, m, b):
+        """The bet that's open right now, in plain numbers."""
+        pos = self.ex.positions.get(m.ticker) if m else None
+        if not pos or (pos.shares["up"] < 1e-9 and pos.shares["down"] < 1e-9):
+            return None
+        up, dn = pos.shares["up"], pos.shares["down"]
+        cost = sum(pos.cost.values())
+        side = "up" if up >= dn else "down"
+        bid = b[side].best_bid if b else None
+        paired = min(up, dn)
+        open_n = abs(up - dn)
+        worth = paired + (open_n * bid if bid is not None else 0)
+        strat = ", ".join(sorted({k for k, v in pos.by_strategy.items() if v > 0 and not k.startswith("exit")}))
+        return {"side": side, "contracts": round(open_n, 2), "paired": round(paired, 2),
+                "avg": round(pos.cost[side] / pos.shares[side], 4) if pos.shares[side] else None,
+                "cost": round(cost, 2), "if_up": round(up - cost, 2), "if_down": round(dn - cost, 2),
+                "worth": round(worth, 2), "unrealized": round(worth - cost, 2) if bid is not None else None,
+                "strategy": strat}
 
     # ---------- dashboard state ----------
     def _equity_now(self):
@@ -352,6 +390,7 @@ class Bot:
                 "p_up": self.engine.p_up, "p_model": self.engine.p_model,
                 "up": _bbo(b["up"]) if b else None, "down": _bbo(b["down"]) if b else None,
                 "pos": {"up": pos.shares["up"], "down": pos.shares["down"],
+                        "cost_up": round(pos.cost["up"], 2), "cost_down": round(pos.cost["down"], 2),
                         "cost": round(sum(pos.cost.values()), 2), "fees": round(pos.fees, 3)} if pos else None,
                 "quotes": quotes,
                 "path": list(self.path),
@@ -386,6 +425,12 @@ class Bot:
             "rules": rules,
             "entry_note": self.engine.entry_note if self.trading else "press Start to trade",
             "perf": self.journal.stats(),
+            "periods": self.journal.periods(now, "paper" if not self.ex.live else self.ex_mode),
+            "setups": self.engine.setups,
+            "position": self._position(m, b),
+            "last_action": self.engine.last_action,
+            "tape": list(self.tape)[:25],
+            "btc_hist": list(self.btc_hist),
         }
 
 

@@ -90,7 +90,8 @@ class Journal:
                     for r in csv.DictReader(fh):
                         try:
                             self.windows.append({"time": int(float(r["time"])), "ticker": r["ticker"], "winner": r["winner"],
-                                                 "pnl": float(r["pnl"]), "cost": float(r.get("cost") or 0), "historic": True})
+                                                 "pnl": float(r["pnl"]), "cost": float(r.get("cost") or 0),
+                                                 "mode": r.get("mode") or "paper", "historic": True})
                         except (KeyError, ValueError):
                             continue
             if os.path.exists(self.path):
@@ -109,6 +110,22 @@ class Journal:
                             continue
         except OSError:
             pass
+
+    # ---------- profit by period ----------
+    def periods(self, now, mode="paper"):
+        """Profit for today, this week (from Monday), this month and all time, for one mode."""
+        lt = time.localtime(now)
+        day0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1))
+        week0 = day0 - lt.tm_wday * 86400
+        month0 = time.mktime((lt.tm_year, lt.tm_mon, 1, 0, 0, 0, 0, 0, -1))
+        out = {}
+        for name, t0 in (("today", day0), ("week", week0), ("month", month0), ("all", 0)):
+            rows = [w for w in self.windows if w.get("pnl") is not None and (w.get("mode") or "paper") == mode
+                    and w.get("time", 0) >= t0]
+            out[name] = {"pnl": round(sum(w["pnl"] for w in rows), 2), "windows": len(rows),
+                         "wins": sum(1 for w in rows if w["pnl"] > 0),
+                         "series": [[w["time"], round(w["pnl"], 2)] for w in rows][-200:]}
+        return out
 
     # ---------- stats ----------
     def stats(self):

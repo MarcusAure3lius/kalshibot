@@ -137,18 +137,38 @@ class PaperExchange:
                    cost=round(sum(p.cost.values()), 2), fees=round(p.fees, 3),
                    paired=round(min(p.shares["up"], p.shares["down"]), 2),
                    payout=round(payout, 2), pnl=round(pnl, 2), balance=round(self.balance, 2),
-                   strategies=";".join(f"{k}={v:.2f}" for k, v in p.by_strategy.items()))
+                   strategies=";".join(f"{k}={v:.2f}" for k, v in p.by_strategy.items()),
+                   mode=self.mode_name())
         self.settled.append(row)
         self._log(row)
         return pnl
 
+    def mode_name(self):
+        return "paper"
+
     def _log(self, row):
-        new = not os.path.exists(config.TRADE_LOG)
-        with open(config.TRADE_LOG, "a", newline="") as f:
-            w = csv.DictWriter(f, fieldnames=list(row))
-            if new:
-                w.writeheader()
-            w.writerow(row)
+        path = config.TRADE_LOG
+        try:
+            fields = None
+            if os.path.exists(path):
+                with open(path, newline="") as f:
+                    old = list(csv.DictReader(f))
+                with open(path, newline="") as f:
+                    fields = next(csv.reader(f), None)
+                if fields and any(k not in fields for k in row):     # a new column: rewrite the file once
+                    fields = fields + [k for k in row if k not in fields]
+                    with open(path, "w", newline="") as f:
+                        w = csv.DictWriter(f, fieldnames=fields)
+                        w.writeheader()
+                        w.writerows(old)
+            new = not fields
+            with open(path, "a", newline="") as f:
+                w = csv.DictWriter(f, fieldnames=fields or list(row), extrasaction="ignore")
+                if new:
+                    w.writeheader()
+                w.writerow(row)
+        except OSError:
+            pass
 
 
 class KalshiExchange(PaperExchange):
@@ -170,6 +190,7 @@ class KalshiExchange(PaperExchange):
     def __init__(self, events, client, on_halt):
         super().__init__(events)
         self.client = client
+        self.mode_name = lambda: client.mode
         self.on_halt = on_halt
         self.session_start = int(time.time()) - 5
         self.remote = {}            # local id -> kalshi order id

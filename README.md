@@ -19,34 +19,30 @@ Closing the black start window shuts the bot down.
 
 ## The dashboard
 
-A trading-terminal layout, every panel driven by live data:
+Top row, the four things to glance at:
+- **Account**: total value (cash plus what's in open bets), and the per-trade and per-window caps.
+- **Profit**: today, this week, this month or all time, with windows won and a running chart.
+- **Current bet**: what's open right now (side, contracts, price), what it cost, what it's worth
+  now, and what you get if Up or Down wins.
+- **Buy signal**: WAIT, GET READY (a signal is holding, with a progress bar), or a flashing
+  BUY UP / BUY DOWN when a setup's checklist is all green. It shows even while the bot is
+  stopped, so you can see the moments it would trade. With sounds on in Settings, it chimes.
 
-- **Header**: mode, BTC, target, distance from target, the bot's chance of Up, a countdown,
-  and UTC time. START/STOP, SETTINGS and (in Demo/Live) CANCEL ALL.
-- **Ticker tape**: each exchange's price, the gap to Kalshi's index, volatility, Kalshi's
-  Up bid/ask and spread, the bot's estimate, open bids, and your limits.
-- **Wallet**: profit since start, balance, today's result, the daily stop, windows won, and the per-trade cap.
-- **BTC vs target**: price over the window, with the gap to the target shaded and the
-  settlement minute marked. Hover for details.
-- **Edge**: the bot's chance of Up next to Kalshi's bid/ask, the gap between them, and both over time.
-- **Window radar**: the 15-minute window as a circle. Angle is time; the amber ring is the
-  target; points outside the ring are above it (green) and inside are below (red). The
-  shaded wedge is the settlement minute, and cyan marks are your resting bids.
-- **Blotter**: every fill, signal, settlement and warning, filterable.
-- **Inventory // book**: payoff if Up or Down wins, paired vs one-sided contracts, window
-  budget, resting bids, and Kalshi's order book with your bids marked.
-- **Volatility**: this window's second-by-second moves against the bell curve the bot expects.
-- **P&L per window**: one bar per settled window, plus the running total.
-- **Session map**: all 96 of today's windows, green for profit and red for loss.
-- **Rules**: every discipline rule with a green or red light (schedule, loss streak, daily
-  and weekly result, trade counts, volatility), plus a line saying what the bot is waiting for.
-- **Performance**: win rate, profit factor, average win and loss, result per window, max
-  drawdown, streak, profit by hour of day, and a table by setup with markouts (how far the
-  price moved your way 5 and 30 seconds after each entry). Kept between restarts.
-- **System**: calibration, the gap to Kalshi's index, feed status, and (live) Kalshi cash,
-  sync time, API errors and clock offset.
-- **Status bar**: what the bot is doing and its setup steps (watch, calibrate, trade).
-- A notification pops up when each window settles (turn on the chime in Settings > Account).
+When the bot buys or closes a position, a banner pops up in the middle of the screen and a
+ring pulses on the radar.
+
+Below that:
+- **Window radar**: the 15-minute window as a circle. Angle is time, the amber ring is the
+  target, distance from it is how far BTC is above or below. Under it, the bot's chance of
+  Up next to Kalshi's price.
+- **BTC**: this window against the target, or the last 1 or 4 hours.
+- **What the bot is checking**: each setup's checklist, live, with a tick for every condition met.
+- **Live Kalshi trades**: real trades by other people in this window: which side they
+  bought, how many, at what price. (Kalshi has no public feed for its comments, so the
+  dashboard shows what traders are actually doing instead.)
+- **Bot activity**: the bot's own buys, exits and results.
+- **How each setup is doing**: win rate, profit factor, and profit by setup.
+- **Rules, price feeds and settled windows**: click to open.
 
 ## Money safety
 

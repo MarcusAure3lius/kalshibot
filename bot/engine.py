@@ -40,6 +40,10 @@ class Engine:
         self.last_signal = None
         self.entry_note = "waiting for the first window"
         self.setup_entries = {}
+        self.setups = []                  # per-setup checklist for the dashboard
+        self.scan_since = {}
+        self.last_action = None           # newest entry/exit, for the dashboard animation
+        self._action_id = 0
         self._now = None
 
     # ---------- window lifecycle ----------
@@ -48,6 +52,7 @@ class Engine:
             await self.ex.cancel_market(self.mkt)
         self.mkt, self.strike_proxy, self.quotes, self.cooldown = mkt, None, {}, {}
         self.setup_entries = {}
+        self.scan_since = {}
         self.p_up = self.p_model = None
         self.exits.reset()
         open_cost = sum(sum(p.cost.values()) for p in self.ex.positions.values())
@@ -128,7 +133,11 @@ class Engine:
         for o in self.exits.check(now, self.mkt, pos, books, left):
             self.events("exit", f"Exit ({o.reason}): buying {o.shares:g} {o.side.title()} up to {o.limit * 100:.1f}¢ to close")
             self.ex.fill_reason = o.reason
+            before = self.ex.pos(self.mkt).shares[o.side]
             await self.ex.buy_taker(self.mkt, o, books[o.side])
+            got = self.ex.pos(self.mkt).shares[o.side] - before
+            if got > 0:
+                self._action("exit", o, got, now)
 
         if self.risk.halted:
             await self.pull_quotes()
@@ -205,6 +214,7 @@ class Engine:
                 got = await self.ex.buy_taker(self.mkt, o, books[o.side])
                 self.cooldown[key] = now + 5
                 if got:
+                    self._action("entry", o, got, now)
                     self.setup_entries[o.strategy] = self.setup_entries.get(o.strategy, 0) + 1
                     self.rules.record_entry(self.mkt.ticker, now)
                     self.rules.confirmed(("momentum", self.mkt.ticker, o.side), False, now, 0)   # fresh hold next time
@@ -214,6 +224,97 @@ class Engine:
             await self._requote(now, p, books, left, elapsed)
         elif self.quotes:
             await self.pull_quotes()
+
+    def _action(self, kind, o, shares, now):
+        self._action_id += 1
+        strat = o.strategy.split(":")[-1] if kind == "exit" else o.strategy
+        why = o.strategy.split(":")[0].replace("exit-", "") if kind == "exit" else ""
+        self.last_action = {"id": self._action_id, "t": now, "kind": kind, "side": o.side, "shares": shares,
+                            "price": o.avg_price, "cost": round(shares * o.avg_price, 2), "strategy": strat, "why": why}
+
+    # ---------- setup checklists (shown on the dashboard, also while stopped) ----------
+    def scan(self, now, raw, books, trading):
+        """Fill self.setups with each setup's live checklist. Doesn't trade."""
+        out = []
+        m = self.mkt
+        if not m or now >= m.close or books is None:
+            self.setups = out
+            return out
+        p = self.p_model
+        elapsed, left = now - m.open, m.close - now
+        sigma = self.sampler.sigma()
+        trend_z = None
+        past = self.sampler.price_at(now - config.TREND_LOOKBACK_S)
+        if past and sigma and raw:
+            trend_z = math.log(raw / past) / (sigma * math.sqrt(config.TREND_LOOKBACK_S))
+        side = None if p is None else ("up" if p >= 0.5 else "down")
+        ps = None if p is None else (p if side == "up" else 1 - p)
+        ask = books[side].best_ask if side else None
+        tz = None if trend_z is None or side is None else (trend_z if side == "up" else -trend_z)
+        gate_ok, gate_why = (True, "")
+        if trading:
+            gate_ok, gate_why = self.rules.can_enter(now, self.risk.account, sigma)
+            if gate_ok:
+                gate_ok, gate_why = self.rules.window_ok(m.ticker)
+        book_ok = self.rules.book_ok(books[side]) if side else (False, "no prices")
+
+        def card(key, name, enabled, t_open, t_detail, checks, hold=0):
+            c = {"key": key, "name": name, "side": side, "ask": ask, "p": ps, "progress": 0.0,
+                 "checks": [{"label": l, "ok": bool(ok), "val": v} for l, ok, v in checks]}
+            if not enabled:
+                c.update(state="off", detail="turned off in Settings")
+            elif self.setup_entries.get(key, 0) >= config.MAX_ENTRIES_PER_SETUP:
+                c.update(state="in", detail="bought this window")
+            elif not t_open:
+                c.update(state="closed", detail=t_detail)
+            elif not all(x["ok"] for x in c["checks"]):
+                miss = next(x["label"] for x in c["checks"] if not x["ok"])
+                c.update(state="watching", detail=f"waiting for: {miss.lower()}")
+                self.scan_since.pop(key, None)
+            else:
+                first = self.scan_since.setdefault(key, now)
+                held = now - first
+                c["progress"] = 1.0 if not hold else min(1.0, held / hold)
+                if hold and held < hold:
+                    c.update(state="confirming", detail=f"holding {held:.0f}s of {hold}s")
+                elif trading and not gate_ok:
+                    c.update(state="blocked", detail=gate_why)
+                else:
+                    c.update(state="go", detail=f"buy {side.upper()} up to {min(ask + config.MAX_SLIPPAGE, 0.99) * 100:.0f}¢")
+            if c["state"] != "go" and c["state"] != "confirming":
+                if c["state"] != "watching":
+                    self.scan_since.pop(key, None)
+            return c
+
+        if p is not None:
+            fee = m.fees.per_share(ask) if ask is not None else 0
+            out.append(card("momentum", "Momentum", config.ENABLE_MOMENTUM,
+                            config.MOM_START_MIN * 60 <= elapsed <= config.MOM_END_MIN * 60,
+                            (f"opens at minute {config.MOM_START_MIN}" if elapsed < config.MOM_START_MIN * 60
+                             else "done for this window"),
+                            [(f"Clear lead (bot ≥ {strategies.phi(config.MOM_Z):.0%})", ps >= strategies.phi(config.MOM_Z), f"{ps:.0%}"),
+                             (f"Price {config.MOM_MIN_PRICE * 100:.0f}–{config.MOM_MAX_PRICE * 100:.0f}¢",
+                              ask is not None and config.MOM_MIN_PRICE <= ask <= config.MOM_MAX_PRICE,
+                              f"{ask * 100:.0f}¢" if ask is not None else "–"),
+                             ("Worth it after the fee", ask is not None and ps - ask - fee >= config.MOM_MIN_EDGE,
+                              f"{(ps - ask - fee) * 100:+.1f}¢" if ask is not None else "–"),
+                             ("BTC moving its way", tz is None or tz >= 0, "–" if tz is None else f"{tz:+.1f}σ"),
+                             ("Not a spike", tz is None or tz <= config.MOM_SPIKE_Z, ""),
+                             ("Tight spread, enough contracts", book_ok[0], "" if book_ok[0] else book_ok[1])],
+                            hold=config.MOM_CONFIRM_S))
+            out.append(card("latefav", "Late favorite", config.ENABLE_LATE_FAV,
+                            config.LATEFAV_END_S <= left <= config.LATEFAV_START_S,
+                            (f"opens with {config.LATEFAV_START_S // 60} min left" if left > config.LATEFAV_START_S
+                             else "done for this window"),
+                            [(f"Price {config.LATEFAV_MIN_PRICE * 100:.0f}–{config.LATEFAV_MAX_PRICE * 100:.0f}¢",
+                              ask is not None and config.LATEFAV_MIN_PRICE <= ask <= config.LATEFAV_MAX_PRICE,
+                              f"{ask * 100:.0f}¢" if ask is not None else "–"),
+                             (f"Bot very sure (≥ {strategies.phi(config.LATEFAV_Z):.0%})", ps >= strategies.phi(config.LATEFAV_Z), f"{ps:.0%}"),
+                             ("Lead not shrinking fast", tz is None or tz >= -config.LATEFAV_MAX_AGAINST_Z,
+                              "–" if tz is None else f"{tz:+.1f}σ"),
+                             ("Tight spread, enough contracts", book_ok[0], "" if book_ok[0] else book_ok[1])]))
+        self.setups = out
+        return out
 
     def _idle_note(self, elapsed, left):
         notes = []

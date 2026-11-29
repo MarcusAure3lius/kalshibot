@@ -17,7 +17,7 @@
   --mono:"JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 *{box-sizing:border-box}
-html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;line-height:1.4;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:13px;line-height:1.45;overflow-x:hidden;-webkit-font-smoothing:antialiased}
 body{background-image:radial-gradient(circle at 50% -20%, #0C1A2B 0%, transparent 55%)}
 button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
 :focus-visible{outline:1px solid var(--amber);outline-offset:2px}
@@ -53,13 +53,6 @@ header.bar{display:flex;align-items:stretch;border-bottom:1px solid var(--line);
 .btn.kill{color:var(--down);border-color:#FF4D6166;display:none}
 body.has-live .btn.kill{display:inline-block}
 
-/* ---------- ticker tape ---------- */
-.tape{border-bottom:1px solid var(--line);overflow:hidden;white-space:nowrap;background:#05090F;height:24px;display:flex;align-items:center}
-.tape .track{display:inline-flex;animation:tape 60s linear infinite}
-.tape .half{display:inline-flex;gap:28px;padding-right:28px}
-.tape span{font-size:11px;color:var(--muted)} .tape b{color:var(--text);font-weight:600;margin-left:6px}
-@keyframes tape{to{transform:translateX(-50%)}}
-
 .alert{display:none;margin:8px 10px 0;padding:8px 12px;border:1px solid var(--down);color:var(--down);border-radius:4px;background:var(--down2)}
 .alert.show{display:flex;gap:10px}
 .alert button{margin-left:auto;color:var(--muted)}
@@ -68,17 +61,90 @@ body.has-live .btn.kill{display:inline-block}
 .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px;padding:8px 10px 34px}
 .p{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-width:0;display:flex;flex-direction:column;position:relative}
 .p::before{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;background:linear-gradient(180deg,#ffffff05,transparent 40%)}
-.ph{display:flex;align-items:center;gap:8px;padding:6px 10px;border-bottom:1px solid var(--line2);font-size:10px;letter-spacing:.12em;color:var(--muted);font-weight:700}
+.ph{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line2);font-size:11px;letter-spacing:.12em;color:var(--muted);font-weight:700}
 .ph i{width:6px;height:6px;border-radius:1px;background:var(--up);box-shadow:0 0 6px var(--up)}
 .ph .r{margin-left:auto;font-weight:500;letter-spacing:.04em;color:var(--faint)}
-.pb{padding:8px 10px;flex:1;min-height:0;position:relative}
-.c-wallet{grid-column:1/4} .c-price{grid-column:4/10} .c-odds{grid-column:10/13}
-.c-radar{grid-column:1/6;grid-row:span 2} .c-blot{grid-column:6/10} .c-inv{grid-column:10/13;grid-row:span 2}
-.c-vol{grid-column:6/10}
-.c-pnl{grid-column:1/5} .c-map{grid-column:5/9} .c-sys{grid-column:9/13}
-.c-tab{grid-column:1/13}
-.c-rules{grid-column:1/5} .c-perf{grid-column:5/13}
+.pb{padding:10px 12px;flex:1;min-height:0;position:relative}
+.c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
+.c-radar{grid-column:1/6;grid-row:span 2} .c-btc{grid-column:6/13} .c-setups{grid-column:6/13}
+.c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
+.c-more{grid-column:1/13}
 canvas{display:block;width:100%}
+
+/* money strip */
+.big{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.sub{font-size:12px;color:var(--muted);margin-top:4px}
+.sub b{color:var(--text);font-weight:600}
+.prof{display:grid;grid-template-columns:auto minmax(0,1fr);gap:12px;align-items:center}
+.prof canvas{height:58px}
+.periods{display:flex;gap:4px}
+.periods button{font-size:10px;letter-spacing:.08em;padding:2px 7px;border-radius:3px;color:var(--faint);font-weight:700}
+.periods button[aria-pressed=true]{color:var(--bg);background:var(--muted)}
+.betline{font-size:22px;font-weight:800;line-height:1.15}
+.betgrid{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;margin-top:6px;font-size:12px}
+.betgrid span{color:var(--muted)} .betgrid b{font-weight:700;text-align:right}
+.c-bet.has{border-color:#33C6FF66}
+/* signal */
+.sigdot{background:var(--faint)!important;box-shadow:none!important}
+.sigbig{font-size:26px;font-weight:800;letter-spacing:.02em;line-height:1.1;color:var(--muted)}
+.prog{height:5px;background:var(--panel2);border-radius:2px;margin-top:10px;overflow:hidden}
+.prog div{height:100%;width:0;background:var(--amber);transition:width .4s}
+.c-signal[data-state=go]{border-color:var(--up);animation:sigflash 1s ease-in-out infinite}
+.c-signal[data-state=go] .sigbig{color:var(--up)}
+.c-signal[data-state=go] .sigdot{background:var(--up)!important;box-shadow:0 0 10px var(--up)!important}
+.c-signal[data-state=go] .prog div{background:var(--up)}
+.c-signal[data-state=confirming]{border-color:#FFB22488}
+.c-signal[data-state=confirming] .sigbig{color:var(--amber)}
+.c-signal[data-state=confirming] .sigdot{background:var(--amber)!important;box-shadow:0 0 8px var(--amber)!important;animation:blink 1s steps(2) infinite}
+.c-signal[data-state=blocked] .sigbig{color:var(--down)}
+.c-signal[data-state=in] .sigbig{color:var(--cyan)}
+@keyframes sigflash{50%{background:#0E2A1E;box-shadow:0 0 28px #14E58E55}}
+@keyframes blink{50%{opacity:.2}}
+/* chance rail */
+.chance{margin-top:8px}
+.chance .k{font-size:10px;color:var(--muted);letter-spacing:.1em}
+.chance .cl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+.chance .cl b{font-size:15px}
+/* setups */
+.setups{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.setup{border:1px solid var(--line);border-radius:5px;padding:9px 10px;background:var(--panel2)}
+.setup h5{margin:0 0 2px;font-size:12.5px;display:flex;gap:8px;align-items:center}
+.setup h5 .st{margin-left:auto;font-size:10px;letter-spacing:.08em;padding:1px 6px;border-radius:2px;color:var(--muted);border:1px solid var(--line)}
+.setup .why{font-size:11.5px;color:var(--muted);margin-bottom:6px}
+.setup ul{list-style:none;margin:0;padding:0;font-size:12px}
+.setup li{display:grid;grid-template-columns:16px 1fr auto;gap:6px;padding:2px 0}
+.setup li i{font-style:normal;font-weight:800}
+.setup li.ok i{color:var(--up)} .setup li.no i{color:var(--faint)} .setup li.no{color:var(--muted)}
+.setup li span{color:var(--muted)}
+.setup[data-state=go]{border-color:var(--up)} .setup[data-state=go] .st{color:var(--bg);background:var(--up);border-color:var(--up)}
+.setup[data-state=confirming] .st{color:var(--amber);border-color:var(--amber)}
+.setup[data-state=in] .st{color:var(--cyan);border-color:var(--cyan)}
+.setup[data-state=blocked] .st{color:var(--down);border-color:var(--down)}
+.setup[data-state=off],.setup[data-state=closed]{opacity:.6}
+/* tape */
+.tapebox{max-height:300px;overflow:auto}
+.tp-new{animation:tpnew 1.2s ease}
+@keyframes tpnew{from{background:#ffffff14}}
+.big-trade td{font-weight:700}
+/* more */
+details.c-more summary{cursor:pointer;list-style:none}
+details.c-more summary::-webkit-details-marker{display:none}
+.more{display:grid;grid-template-columns:1fr 1fr;gap:6px 24px}
+.more .wide{grid-column:1/-1}
+/* entry / exit flash */
+.flash{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:25;opacity:0}
+.flash.show{animation:flashin 3.2s ease both}
+.flash .fbox{text-align:center;padding:22px 40px;border-radius:10px;background:#04140DEE;border:2px solid var(--up);box-shadow:0 0 80px #14E58E66}
+.flash.exit .fbox{background:#1A1204EE;border-color:var(--amber);box-shadow:0 0 80px #FFB22455}
+.flash .fk{font-size:13px;letter-spacing:.2em;font-weight:800;color:var(--up)}
+.flash.exit .fk{color:var(--amber)}
+.flash .fv{font-size:40px;font-weight:800;margin:6px 0}
+.flash .fs{font-size:14px;color:var(--muted)}
+@keyframes flashin{0%{opacity:0;transform:scale(.9)}8%{opacity:1;transform:scale(1.03)}14%{transform:scale(1)}80%{opacity:1}100%{opacity:0}}
+.burst{position:absolute;inset:8%;border-radius:50%;pointer-events:none;opacity:0;border:3px solid var(--up);box-shadow:0 0 40px var(--up)}
+.burst.exit{border-color:var(--amber);box-shadow:0 0 40px var(--amber)}
+.burst.go,.burst.exit{animation:burst 1.6s ease-out}
+@keyframes burst{0%{opacity:.9;transform:scale(.45)}100%{opacity:0;transform:scale(1.1)}}
 
 /* wallet */
 .bign{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
@@ -99,12 +165,12 @@ canvas{display:block;width:100%}
 .read b{color:var(--text)}
 
 /* radar */
-.radar-wrap{position:relative;aspect-ratio:1/1;max-height:640px;margin:0 auto;width:100%}
+.radar-wrap{position:relative;aspect-ratio:1/1;max-height:min(470px,52vh);max-width:min(470px,52vh);margin:0 auto;width:100%}
 .radar-wrap canvas{position:absolute;inset:0;height:100%}
 .rc{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
-.rc .t{font-size:34px;font-weight:800;letter-spacing:.02em;text-shadow:0 0 18px #000}
+.rc .t{font-size:40px;font-weight:800;letter-spacing:.02em;text-shadow:0 0 18px #000}
 .rc .l{font-size:10px;letter-spacing:.14em;color:var(--muted)}
-.rc .d{font-size:15px;font-weight:700;margin-top:6px}
+.rc .d{font-size:17px;font-weight:700;margin-top:6px}
 .rlegend{display:flex;gap:14px;flex-wrap:wrap;font-size:10.5px;color:var(--muted);padding-top:6px}
 .rlegend i{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle}
 
@@ -112,12 +178,12 @@ canvas{display:block;width:100%}
 .filters{display:flex;gap:4px}
 .filters button{font-size:9.5px;letter-spacing:.1em;padding:2px 6px;border-radius:3px;color:var(--faint);font-weight:700}
 .filters button[aria-pressed=true]{color:var(--bg);background:var(--muted)}
-.blot{width:100%;border-collapse:collapse;font-size:11px}
+.blot{width:100%;border-collapse:collapse;font-size:12px}
 .blot td{padding:3px 6px;border-bottom:1px solid var(--line2);vertical-align:top}
 .blot td:first-child{color:var(--faint);white-space:nowrap;width:1%}
 .blot .ty{width:1%;white-space:nowrap;font-weight:700;font-size:10px;letter-spacing:.06em}
 .ty.exit{color:var(--amber)} .ty.block{color:var(--faint)} .ty.pause{color:var(--down)} .ty.fill{color:var(--up)} .ty.signal{color:var(--cyan)} .ty.settle{color:var(--amber)} .ty.warn,.ty.halt{color:var(--down)} .ty.window{color:var(--violet)}
-.blotbox{max-height:262px;overflow:auto}
+.blotbox{max-height:300px;overflow:auto}
 
 /* inventory */
 .pay{display:grid;grid-template-columns:70px 1fr 62px;gap:8px;align-items:center;font-size:11px;margin-bottom:6px}
@@ -171,14 +237,15 @@ canvas{display:block;width:100%}
 .rules .dot{margin:0}
 .next{margin-top:8px;padding:7px 8px;border:1px solid var(--line2);border-radius:4px;font-size:11px;color:var(--text);background:var(--panel2)}
 .next em{font-style:normal;color:var(--muted);display:block;font-size:9.5px;letter-spacing:.1em;font-weight:700;margin-bottom:2px}
-.perfg{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:14px}
+.perfg{display:grid;grid-template-columns:1fr;gap:12px}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px 10px}
+.stats .v{font-size:15px}
 .stats .k{font-size:9.5px;color:var(--muted);letter-spacing:.08em}
 .stats .v{font-size:14px;font-weight:700}
 .hours{display:grid;grid-template-columns:repeat(24,1fr);gap:2px;margin-top:10px;align-items:end;height:40px}
 .hours div{background:var(--panel2);min-height:2px;border-radius:1px}
 .hlab{display:flex;justify-content:space-between;font-size:9.5px;color:var(--faint);margin-top:3px}
-@media (max-width:1200px){.c-rules{grid-column:1/13}.c-perf{grid-column:1/13}}
+
 @media (max-width:760px){.perfg{grid-template-columns:1fr}.stats{grid-template-columns:repeat(2,1fr)}}
 
 /* footer */
@@ -251,19 +318,22 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 .offline strong{font-size:14px;letter-spacing:.12em;color:var(--down);display:block;margin-bottom:6px}
 
 @media (max-width:1200px){
-  .c-wallet{grid-column:1/5} .c-price{grid-column:5/13} .c-odds{grid-column:1/5}
-  .c-radar{grid-column:5/13;grid-row:auto} .c-blot{grid-column:1/7} .c-inv{grid-column:7/13;grid-row:auto}
-  .c-vol{grid-column:1/7} .c-pnl{grid-column:7/13} .c-map{grid-column:1/7} .c-sys{grid-column:7/13}
-  .hs.opt{display:none}
+  .c-acct{grid-column:1/7} .c-profit{grid-column:7/13} .c-bet{grid-column:1/7} .c-signal{grid-column:7/13}
+  .c-radar{grid-column:1/13;grid-row:auto} .c-btc,.c-setups{grid-column:1/13}
+  .c-tape{grid-column:1/7} .c-blot{grid-column:7/13} .c-perf{grid-column:1/13}
 }
 @media (max-width:760px){
   .grid>.p{grid-column:1/-1!important}
+  .setups,.more,.prof{grid-template-columns:1fr}
   header.bar{flex-wrap:wrap}
   .hstats{order:3;flex:1 1 100%;border-top:1px solid var(--line);overflow-x:auto}
   footer.status{gap:10px;white-space:nowrap;overflow:hidden}
   footer .steps,footer #fFeeds{display:none}
   footer .st{overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
-  .ctl{margin-left:auto;border-left:0}
+  .ctl{margin-left:auto;border-left:0;flex-wrap:wrap;gap:6px;padding:6px 8px;justify-content:flex-end}
+  .go{padding:8px 12px}
+  .c-radar .ph .r{display:none}
+  .flash .fv{font-size:30px}
   .brand{border-right:0}
   .seg button{padding:6px 7px}
   .btn.cfg{padding:8px 9px}
@@ -276,13 +346,10 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 <header class="bar">
   <div class="brand"><div class="logo">K</div><div><b>KALBOT</b><small>KALSHI // BTC 15M</small></div></div>
   <div class="hstats num">
-    <div class="hs"><div class="k">MODE</div><div class="v" id="hMode">–</div></div>
     <div class="hs"><div class="k">BTC</div><div class="v" id="hBtc">–</div></div>
     <div class="hs"><div class="k">TARGET</div><div class="v amb" id="hTgt">–</div></div>
     <div class="hs"><div class="k">VS TARGET</div><div class="v" id="hDelta">–</div></div>
-    <div class="hs"><div class="k">P(UP)</div><div class="v cy" id="hP">–</div></div>
-    <div class="hs"><div class="k">T-MINUS</div><div class="v" id="hClock">–</div></div>
-    <div class="hs opt"><div class="k">UTC</div><div class="v" id="hUtc">–</div></div>
+    <div class="hs"><div class="k">WINDOW ENDS IN</div><div class="v" id="hClock">–</div></div>
   </div>
   <div class="ctl">
     <div class="seg" role="group" aria-label="Trading mode">
@@ -297,142 +364,112 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
     <button class="go" id="go">START</button>
   </div>
 </header>
-<div class="tape" aria-hidden="true"><div class="track" id="tape"><div class="half"></div><div class="half"></div></div></div>
 <div class="alert" id="alert" role="alert"><span id="alertText"></span><button id="alertClose">DISMISS</button></div>
 
 <main class="grid">
-  <section class="p c-wallet">
-    <div class="ph"><i></i>WALLET<span class="r" id="wLabel">PAPER</span></div>
+  <!-- money strip -->
+  <section class="p c-acct">
+    <div class="ph"><i></i>ACCOUNT<span class="r" id="acctLabel">PAPER</span></div>
     <div class="pb num">
-      <div class="mut" style="font-size:10px;letter-spacing:.1em">PROFIT SINCE START</div>
-      <div class="bign" id="wPnl">$0.00</div>
-      <div class="mut" id="wPnlPct">+0.00%</div>
-      <dl class="kv">
-        <dt id="wBalLabel">Balance</dt><dd id="wBal">–</dd>
-        <dt>Started with</dt><dd id="wStart">–</dd>
-        <dt>Today</dt><dd id="wToday">–</dd>
-        <dt>Daily stop at</dt><dd class="neg" id="wDaily">–</dd>
-      </dl>
-      <div class="minis">
-        <div class="mini"><div class="k">WINDOWS</div><div class="v" id="wWin">0</div></div>
-        <div class="mini"><div class="k">WIN RATE</div><div class="v" id="wRate">–</div></div>
-        <div class="mini"><div class="k">PER TRADE</div><div class="v" id="wTrade">–</div></div>
-      </div>
+      <div class="big" id="acctBal">–</div>
+      <div class="sub" id="acctSub">–</div>
+      <div class="sub" id="acctLimits">–</div>
     </div>
   </section>
 
-  <section class="p c-price">
-    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>BTC VS TARGET<span class="r" id="priceWin">–</span></div>
-    <div class="pb"><canvas id="priceChart" style="height:210px"></canvas></div>
-  </section>
-
-  <section class="p c-odds">
-    <div class="ph"><i style="background:var(--cyan);box-shadow:0 0 6px var(--cyan)"></i>EDGE // CHANCE OF UP</div>
-    <div class="pb num">
-      <div class="odds-big">
-        <div><div class="k">BOT</div><div class="v cy" id="oMe">–</div></div>
-        <div><div class="k">KALSHI BID/ASK</div><div class="v" id="oMkt">–</div></div>
-        <div><div class="k">EDGE</div><div class="v" id="oEdge">–</div></div>
-      </div>
-      <div class="rail"><div class="mk" id="rMkt"></div><div class="me" id="rMe"></div></div>
-      <div class="read" id="read"></div>
-      <canvas id="probChart" style="height:96px;margin-top:4px"></canvas>
+  <section class="p c-profit">
+    <div class="ph"><i></i>PROFIT
+      <span class="r periods" role="group" aria-label="Period">
+        <button data-p="today" aria-pressed="true">TODAY</button><button data-p="week" aria-pressed="false">WEEK</button>
+        <button data-p="month" aria-pressed="false">MONTH</button><button data-p="all" aria-pressed="false">ALL</button></span></div>
+    <div class="pb num prof">
+      <div><div class="big" id="profVal">$0.00</div><div class="sub" id="profSub">no settled windows yet</div></div>
+      <canvas id="profChart" aria-label="Running profit for the period"></canvas>
     </div>
   </section>
 
+  <section class="p c-bet" id="betCard">
+    <div class="ph"><i style="background:var(--cyan);box-shadow:0 0 6px var(--cyan)"></i>CURRENT BET<span class="r" id="betTag"></span></div>
+    <div class="pb num" id="betBody"></div>
+  </section>
+
+  <section class="p c-signal" id="sigCard" data-state="idle">
+    <div class="ph"><i class="sigdot"></i>BUY SIGNAL<span class="r" id="sigSetup"></span></div>
+    <div class="pb num">
+      <div class="sigbig" id="sigBig">–</div>
+      <div class="sub" id="sigSub">–</div>
+      <div class="prog"><div id="sigProg"></div></div>
+    </div>
+  </section>
+
+  <!-- main -->
   <section class="p c-radar">
-    <div class="ph"><i></i>WINDOW RADAR<span class="r">angle = time in window // ring = target // distance = $ from target</span></div>
+    <div class="ph"><i></i>WINDOW RADAR<span class="r" id="radarTxt">angle = time // ring = target // distance = $ from target</span></div>
     <div class="pb">
       <div class="radar-wrap" id="radarWrap">
         <canvas id="radar" aria-label="BTC price around the 15 minute window, by distance from the target"></canvas>
-        <div class="rc num"><div class="l" id="rLab">T-MINUS</div><div class="t" id="rClock">--:--</div><div class="d" id="rDelta">–</div></div>
+        <div class="rc num"><div class="l" id="rLab">ENDS IN</div><div class="t" id="rClock">--:--</div><div class="d" id="rDelta">–</div></div>
+        <div class="burst" id="burst"></div>
       </div>
-      <div class="rlegend"><span><i style="background:var(--up)"></i>above target</span><span><i style="background:var(--down)"></i>below</span><span><i style="background:var(--amber)"></i>target ring</span><span><i style="background:var(--amber2);height:8px"></i>settlement minute</span><span><i style="background:var(--cyan)"></i>your bids</span></div>
+      <div class="chance num">
+        <span class="k">CHANCE BTC ENDS ABOVE TARGET</span>
+        <div class="rail"><div class="mk" id="rMkt"></div><div class="me" id="rMe"></div></div>
+        <div class="cl"><span>Bot <b class="cy" id="oMe">–</b></span><span>Kalshi price <b id="oMkt">–</b></span></div>
+      </div>
     </div>
+  </section>
+
+  <section class="p c-btc">
+    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>BTC
+      <span class="r periods" role="group" aria-label="Chart range" id="rangeBtns">
+        <button data-r="win" aria-pressed="true">THIS WINDOW</button><button data-r="3600" aria-pressed="false">1H</button><button data-r="14400" aria-pressed="false">4H</button></span></div>
+    <div class="pb"><canvas id="priceChart" style="height:250px"></canvas></div>
+  </section>
+
+  <section class="p c-setups">
+    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>WHAT THE BOT IS CHECKING<span class="r" id="rulesTxt">–</span></div>
+    <div class="pb setups" id="setups"></div>
+  </section>
+
+  <section class="p c-tape">
+    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>LIVE KALSHI TRADES<span class="r" id="tapeTxt">real traders, this window</span></div>
+    <div class="pb tapebox"><table class="blot num" id="tapeTbl"></table></div>
   </section>
 
   <section class="p c-blot">
-    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>BLOTTER
+    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>BOT ACTIVITY
       <span class="r filters" role="group" aria-label="Filter">
-        <button data-f="all" aria-pressed="true">ALL</button><button data-f="trades" aria-pressed="false">TRADES</button>
-        <button data-f="results" aria-pressed="false">RESULTS</button><button data-f="alerts" aria-pressed="false">ALERTS</button></span></div>
+        <button data-f="trades" aria-pressed="true">TRADES</button><button data-f="results" aria-pressed="false">RESULTS</button>
+        <button data-f="alerts" aria-pressed="false">ALERTS</button><button data-f="all" aria-pressed="false">ALL</button></span></div>
     <div class="pb blotbox"><table class="blot num" id="blot"></table></div>
   </section>
 
-  <section class="p c-inv">
-    <div class="ph"><i></i>INVENTORY // BOOK</div>
-    <div class="pb num">
-      <div class="pay"><span>IF UP</span><div class="ax"><div class="bar" id="payUp"></div></div><span class="v" id="payUpV">–</span></div>
-      <div class="pay"><span>IF DOWN</span><div class="ax"><div class="bar" id="payDown"></div></div><span class="v" id="payDownV">–</span></div>
-      <div class="mlab" style="margin-top:8px"><span>CONTRACTS</span><span id="holdTxt">none</span></div>
-      <div class="meter" id="holdMeter"><div style="background:var(--cyan)"></div><div style="background:var(--up)"></div><div style="background:var(--down)"></div></div>
-      <div class="mlab"><span>WINDOW BUDGET</span><span id="budgetTxt">–</span></div>
-      <div class="meter"><div id="budgetBar" style="background:var(--amber);width:0"></div></div>
-      <div class="sect">RESTING BIDS</div>
-      <ul class="quotes" id="quotes"></ul>
-      <div class="sect">ORDER BOOK // UP<span class="fnt" style="float:right;letter-spacing:0">● = your bid</span></div>
-      <table class="ladder" id="ladder"></table>
-    </div>
-  </section>
-
-  <section class="p c-vol">
-    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>VOLATILITY // 1S MOVES<span class="r" id="volTxt">–</span></div>
-    <div class="pb"><canvas id="volChart" style="height:150px"></canvas></div>
-  </section>
-
-  <section class="p c-rules">
-    <div class="ph"><i style="background:var(--cyan);box-shadow:0 0 6px var(--cyan)"></i>RULES<span class="r" id="rulesTxt">–</span></div>
-    <div class="pb num">
-      <ul class="rules" id="rules"></ul>
-      <div class="next"><em>WHAT THE BOT IS WAITING FOR</em><span id="entryNote">–</span></div>
-    </div>
-  </section>
-
   <section class="p c-perf">
-    <div class="ph"><i></i>PERFORMANCE<span class="r" id="perfTxt">all settled windows, kept between restarts</span></div>
+    <div class="ph"><i></i>HOW EACH SETUP IS DOING<span class="r" id="perfTxt">all settled windows, kept between restarts</span></div>
     <div class="pb num perfg">
-      <div>
-        <div class="stats" id="stats"></div>
-        <div class="hours" id="hours" aria-label="Profit by hour of day"></div>
-        <div class="hlab"><span>00h</span><span>06h</span><span>12h</span><span>18h</span><span>23h</span></div>
-      </div>
+      <div class="stats" id="stats"></div>
       <div style="overflow-x:auto">
-        <table class="tbl"><thead><tr><th>SETUP</th><th class="r">FILLS</th><th class="r">CONTRACTS</th><th class="r" title="Price move in your favour 5s / 30s after entry">MARKOUT 5S/30S</th><th class="r">P&amp;L</th></tr></thead>
+        <table class="tbl"><thead><tr><th>SETUP</th><th class="r">TRADES</th><th class="r">CONTRACTS</th><th class="r" title="Price move in your favour 5s / 30s after buying">PRICE MOVE AFTER BUY</th><th class="r">PROFIT</th></tr></thead>
           <tbody id="bystrat"><tr><td colspan="5" class="mut">No trades yet. Each setup's results show here once its windows settle.</td></tr></tbody></table>
-        <div class="mut" id="exitsTxt" style="font-size:10.5px;margin-top:6px"></div>
+        <div class="mut" id="exitsTxt" style="font-size:11px;margin-top:6px"></div>
       </div>
     </div>
   </section>
 
-  <section class="p c-pnl">
-    <div class="ph"><i></i>P&amp;L PER WINDOW<span class="r" id="pnlTxt">bars = window, line = running total</span></div>
-    <div class="pb"><canvas id="pnlChart" style="height:150px"></canvas></div>
-  </section>
-
-  <section class="p c-map">
-    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>SESSION MAP // TODAY'S 96 WINDOWS</div>
-    <div class="pb"><div class="map" id="map"></div><div class="maplab" style="padding-left:32px"><span>:00</span><span>+1h</span><span>+2h</span><span>+3h</span><span>+4h</span><span>+5h</span><span>+6h</span></div>
-      <div class="rlegend"><span><i style="background:var(--up)"></i>profit</span><span><i style="background:var(--down)"></i>loss</span><span><i style="background:var(--panel2);height:8px"></i>not traded</span><span><i style="background:var(--amber)"></i>now</span></div></div>
-  </section>
-
-  <section class="p c-sys">
-    <div class="ph"><i></i>SYSTEM</div>
-    <div class="pb num sysg">
-      <dl class="kv" id="sysA"></dl>
-      <dl class="kv" id="sysB"></dl>
+  <details class="p c-more">
+    <summary class="ph"><i style="background:var(--faint);box-shadow:none"></i>RULES, PRICE FEEDS AND SETTLED WINDOWS<span class="r">click to open</span></summary>
+    <div class="pb more">
+      <div><div class="sect">RULES</div><ul class="rules" id="rules"></ul></div>
+      <div><div class="sect">PRICE FEEDS</div><dl class="kv" id="sysA"></dl></div>
+      <div class="wide"><div class="sect">SETTLED WINDOWS<span class="fnt" id="tabTxt" style="float:right"></span></div>
+        <div style="overflow-x:auto"><table class="tbl num">
+          <thead><tr><th>WINDOW</th><th>RESULT</th><th class="r">UP</th><th class="r">DOWN</th><th class="r">SPENT</th><th class="r">FEES</th><th class="r">PROFIT</th><th class="r">BALANCE</th></tr></thead>
+          <tbody id="settled"><tr><td colspan="8" class="mut">No settled windows yet.</td></tr></tbody></table></div></div>
     </div>
-  </section>
-
-  <section class="p c-tab">
-    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>SETTLED WINDOWS<span class="r" id="tabTxt"></span></div>
-    <div class="pb" style="overflow-x:auto">
-      <table class="tbl num">
-        <thead><tr><th>WINDOW</th><th>RESULT</th><th class="r">UP</th><th class="r">DOWN</th><th class="r">PAIRED</th><th class="r">SPENT</th><th class="r">FEES</th><th class="r">P&amp;L</th><th class="r">BALANCE</th></tr></thead>
-        <tbody id="settled"><tr><td colspan="9" class="mut">No settled windows yet. Traded windows appear here a few seconds after they close.</td></tr></tbody>
-      </table>
-    </div>
-  </section>
+  </details>
 </main>
+
+<div class="flash" id="flash" aria-live="assertive"><div class="fbox"><div class="fk" id="flashK">BOUGHT</div><div class="fv" id="flashV">–</div><div class="fs" id="flashS">–</div></div></div>
 
 <footer class="status num">
   <span class="st" id="fStatus">CONNECTING…</span>
@@ -471,7 +508,8 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 const $ = id => document.getElementById(id);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const store = {get(k, d){ try { return localStorage.getItem(k) ?? d } catch { return d } }, set(k, v){ try { localStorage.setItem(k, v) } catch {} }};
-let S = null, settings = null, busy = false, filter = "all", lastSettled = null, hover = null;
+let S = null, settings = null, busy = false, filter = "trades", lastSettled = null, hover = null;
+let period = store.get("period", "today"), range = store.get("range", "win"), lastAction = null, lastSig = null, seenTape = new Set();
 
 const money = (v, sign) => v == null ? "–" : (sign && v > 0 ? "+" : v < 0 ? "−" : "") + "$" + Math.abs(v).toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
 const cents = v => v == null ? "–" : (v * 100).toFixed(v < .1 || v > .9 ? 1 : 0) + "¢";
@@ -556,7 +594,7 @@ function buildSettings(){
     el.oninput = el.onchange = () => { draft[f.name] = f.type === "bool" ? el.checked : el.value; if (f.type !== "bool") el.classList.add("changed"); markDirty(); };
   });
   if (tab === "Account") body.insertAdjacentHTML("beforeend", `
-    <div class="field"><label for="soundOn">Chime when a window settles</label><input type="checkbox" class="switch" id="soundOn" ${store.get("sound", "0") === "1" ? "checked" : ""}></div>
+    <div class="field"><label for="soundOn">Sounds for buy signals, trades and results</label><input type="checkbox" class="switch" id="soundOn" ${store.get("sound", "0") === "1" ? "checked" : ""}></div>
     <div class="box">
       <h4>API KEY</h4>
       <p>Demo and Live need a Kalshi API key. On kalshi.com open Account &amp; security, then API keys, and create one. Demo keys come from demo.kalshi.co. Never share the private key or put it in a screenshot.</p>
@@ -663,7 +701,11 @@ $("closeSettings").onclick = $("scrim").onclick = () => openDrawer(false);
 document.addEventListener("keydown", e => { if (e.key === "Escape") openDrawer(false); });
 loadSettings();
 
-const GROUPS = {trades: ["fill", "signal", "exit"], results: ["settle", "window"], alerts: ["warn", "halt", "stop", "start", "pause", "block"]};
+const GROUPS = {trades: ["fill", "exit", "settle"], results: ["settle"], alerts: ["warn", "halt", "stop", "start", "pause", "block"]};
+document.querySelectorAll(".c-profit .periods button").forEach(b => { b.setAttribute("aria-pressed", b.dataset.p === period);
+  b.onclick = () => { period = b.dataset.p; store.set("period", period); document.querySelectorAll(".c-profit .periods button").forEach(x => x.setAttribute("aria-pressed", x === b)); S && renderProfit(); }; });
+document.querySelectorAll("#rangeBtns button").forEach(b => { b.setAttribute("aria-pressed", b.dataset.r === range);
+  b.onclick = () => { range = b.dataset.r; store.set("range", range); document.querySelectorAll("#rangeBtns button").forEach(x => x.setAttribute("aria-pressed", x === b)); S && drawBtc(); }; });
 document.querySelectorAll(".filters button").forEach(b => b.onclick = () => { filter = b.dataset.f; document.querySelectorAll(".filters button").forEach(x => x.setAttribute("aria-pressed", x === b)); renderBlotter(); });
 
 function toast(title, body, kind){
@@ -691,70 +733,128 @@ function render(){
   $("go").textContent = S.trading ? "STOP" : "START";
   $("go").classList.toggle("running", S.trading);
 
-  // header
-  const mode = (S.trading ? S.mode : currentMode()).toUpperCase();
-  $("hMode").innerHTML = `<span class="tag ${mode === "LIVE" ? "neg" : mode === "DEMO" ? "amb" : "cy"}">${mode}</span>`;
-  $("hBtc").textContent = money(S.price);
   const left = w ? Math.max(0, w.close - S.now) : null;
   const clockTxt = left == null ? "--:--" : `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
-  $("hClock").textContent = clockTxt; $("hClock").className = "v" + (left != null && left <= 60 ? " amb" : "");
-  $("hUtc").textContent = new Date(S.now * 1000).toISOString().slice(11, 19);
   const d = w && w.strike && S.price ? S.price - w.strike : null;
+  $("hBtc").textContent = money(S.price);
   $("hTgt").textContent = w && w.strike ? money(w.strike) : "–";
   signed($("hDelta"), d); $("hDelta").classList.add("v");
-  $("hP").textContent = w && w.p_up != null ? pct(w.p_up, 1) : "–";
-  document.title = `${S.trading ? "●" : "○"} ${clockTxt} ${a.pnl ? money(a.pnl, true) + " " : ""}| kalbot`;
-  favicon(S.trading ? (S.mode === "live" ? C.down : C.up) : C.faint);
+  $("hClock").textContent = clockTxt; $("hClock").className = "v" + (left != null && left <= 60 ? " amb" : "");
 
-  renderTape(w, L);
-  renderWallet(a, L);
+  renderAccount(a, L); renderProfit(); renderBet(); renderSignal(); renderSetups();
   renderFooter(w);
   if (lastSettled !== null && a.windows > lastSettled && S.settled[0]) {
     const r = S.settled[0];
     toast(money(r.pnl, true), `Window settled ${r.winner === "up" ? "UP" : "DOWN"}. Balance ${money(r.balance)}.`, r.pnl >= 0 ? "good" : "bad"); chime();
   }
   lastSettled = a.windows;
+  renderAction();
 
-  if (w) {
-    $("priceWin").textContent = `${hm(w.open)}–${hm(w.close)} // ${w.ticker}`;
-    renderOdds(w); renderInventory(w, left);
-    drawPrice(w); drawProb(w); drawRadar(w, left, clockTxt, d); drawVol(w);
+  if (w) { renderOdds(w); drawRadar(w, left, clockTxt, d); }
+  drawBtc();
+  renderTapeTbl(); renderBlotter(); renderRules(); renderPerf(); renderSystem(); renderSettled();
+  const sig = S.setups && S.setups.find(x => x.state === "go");
+  document.title = `${sig ? "▲ BUY " + sig.side.toUpperCase() + " " : ""}${S.trading ? "●" : "○"} ${clockTxt} | kalbot`;
+  favicon(sig ? C.up : S.trading ? (S.mode === "live" ? C.down : C.cyan) : C.faint);
+}
+
+function renderAccount(a, L){
+  $("acctLabel").textContent = L ? `KALSHI ${S.mode.toUpperCase()}` : "PAPER MONEY";
+  $("acctBal").textContent = money(a.equity);
+  const inBets = Math.max(0, a.equity - a.balance);
+  $("acctSub").innerHTML = L ? `Kalshi crypto cash <b>${money(L.cash_crypto)}</b> · in bets <b>${money(inBets)}</b>`
+    : `Cash <b>${money(a.balance)}</b> · in bets <b>${money(inBets)}</b> · started <b>${money(a.start)}</b>`;
+  $("acctLimits").innerHTML = `Max <b>${money(S.limits.trade)}</b> a trade · <b>${money(S.limits.window)}</b> a window`;
+}
+
+function renderProfit(){
+  const P = S.periods && S.periods[period]; if (!P) return;
+  const el = $("profVal"); el.textContent = money(P.pnl, true); el.className = "big " + (P.pnl > 0 ? "pos" : P.pnl < 0 ? "neg" : "");
+  $("profSub").innerHTML = P.windows ? `<b>${P.windows}</b> windows traded · <b>${P.wins}</b> won (${Math.round(P.wins / P.windows * 100)}%)` : "no settled windows in this period";
+  const cv = $("profChart"), [c, W, H] = setup(cv);
+  if (P.series.length < 2) { c.fillStyle = C.faint; c.fillText("chart fills in as windows settle", 0, H / 2); return; }
+  let cum = 0; const ys = [0, ...P.series.map(r => cum += r[1])];
+  const lo = Math.min(0, ...ys), hi = Math.max(0, ...ys), sp = hi - lo || 1, y = v => 4 + (hi - v) / sp * (H - 8), x = i => i / (ys.length - 1) * (W - 2);
+  c.strokeStyle = C.faint; c.setLineDash([3, 3]); c.beginPath(); c.moveTo(0, y(0)); c.lineTo(W, y(0)); c.stroke(); c.setLineDash([]);
+  const col = cum >= 0 ? C.up : C.down;
+  c.beginPath(); ys.forEach((v, i) => i ? c.lineTo(x(i), y(v)) : c.moveTo(x(i), y(v)));
+  c.strokeStyle = col; c.lineWidth = 2; c.shadowBlur = 6; c.shadowColor = col; c.stroke(); c.shadowBlur = 0;
+  c.lineTo(x(ys.length - 1), y(0)); c.lineTo(0, y(0)); c.closePath(); c.fillStyle = col + "22"; c.fill();
+}
+
+function renderBet(){
+  const P = S.position, body = $("betBody");
+  $("betCard").classList.toggle("has", !!P);
+  if (!P) {
+    $("betTag").textContent = "";
+    const next = (S.setups || []).find(x => x.state === "closed" && x.detail.startsWith("opens"));
+    body.innerHTML = `<div class="betline mut">No open bet</div><div class="sub">${S.trading ? (next ? `${esc(next.name)} ${esc(next.detail)}` : esc(S.entry_note || "")) : "Press START to let the bot trade."}</div>`;
+    return;
   }
-  renderBlotter(); renderRules(); renderPerf(); renderSystem(L); renderMap(w); renderSettled(); drawPnl(S.settled.slice().reverse());
+  $("betTag").textContent = (P.strategy || "").toUpperCase();
+  const sideCls = P.side === "up" ? "pos" : "neg";
+  const head = P.contracts >= 1 ? `<span class="${sideCls}">${fmtN(P.contracts)} ${P.side.toUpperCase()}</span> @ ${cents(P.avg)}` : `Closed out (${fmtN(P.paired)} paired)`;
+  const u = P.unrealized;
+  body.innerHTML = `<div class="betline">${head}</div>
+    <div class="betgrid">
+      <span>Cost</span><b>${money(P.cost)}</b>
+      <span>Worth now</span><b class="${u == null ? "" : u >= 0 ? "pos" : "neg"}">${money(P.worth)}${u == null ? "" : ` (${money(u, true)})`}</b>
+      <span>If UP wins</span><b class="${P.if_up >= 0 ? "pos" : "neg"}">${money(P.if_up, true)}</b>
+      <span>If DOWN wins</span><b class="${P.if_down >= 0 ? "pos" : "neg"}">${money(P.if_down, true)}</b>
+    </div>`;
 }
 
-function renderTape(w, L){
-  const up = w && w.up || {}, src = S.sources;
-  const items = [
-    ["BTC/USD", money(S.price)],
-    ...Object.entries(src).map(([k, s]) => [k.toUpperCase(), s.price ? money(s.price) : "STALE"]),
-    ["GAP TO BRTI", S.calibrated ? money(-S.basis, true) : "CALIBRATING"],
-    ["σ/SEC", S.sigma ? (S.sigma * 1e4).toFixed(2) + "bp" : "–"],
-    ["KALSHI UP", up.bid != null ? `${cents(up.bid)} / ${cents(up.ask)}` : "–"],
-    ["SPREAD", up.bid != null ? ((up.ask - up.bid) * 100).toFixed(1) + "¢" : "–"],
-    ["BOT P(UP)", w && w.p_up != null ? pct(w.p_up, 1) : "–"],
-    ["MODEL ONLY", w && w.p_model != null ? pct(w.p_model, 1) : "–"],
-    ["OPEN BIDS", w ? w.quotes.length : 0],
-    ["PER TRADE", money(S.limits.trade)],
-    ["PER WINDOW", money(S.limits.window)],
-    ...(L ? [["KALSHI CASH", money(L.cash_crypto)], ["API ERR", L.errors]] : []),
-  ];
-  const html = items.map(([k, v]) => `<span>${k}<b>${esc(v)}</b></span>`).join("");
-  document.querySelectorAll("#tape .half").forEach(h => { if (h.innerHTML !== html) h.innerHTML = html; });
+const RANK = {go: 0, confirming: 1, blocked: 2, in: 3, watching: 4, closed: 5, off: 6};
+function renderSignal(){
+  const card = $("sigCard"), list = (S.setups || []).slice().sort((a, b) => RANK[a.state] - RANK[b.state]), s = list[0];
+  let state = "idle", big = "–", sub = "", prog = 0;
+  if (!S.window || !s) { big = "WAITING"; sub = S.trading && !S.calibrated ? `Calibrating. Trading starts at ${hm(S.next_window)}.` : "Waiting for market data."; }
+  else {
+    state = s.state; prog = s.progress;
+    const side = (s.side || "").toUpperCase();
+    if (s.state === "go") { big = S.trading ? `BUYING ${side}` : `BUY ${side} NOW`; sub = `${s.name}: ${s.detail}${S.trading ? "" : ". The bot isn't running, so it won't buy."}`; }
+    else if (s.state === "confirming") { big = `GET READY: ${side}`; sub = `${s.name} signal ${s.detail}`; }
+    else if (s.state === "blocked") { big = "SIGNAL BLOCKED"; sub = `${s.name}: ${s.detail}`; }
+    else if (s.state === "in") { big = "IN A TRADE"; sub = `${s.name} already bought this window`; }
+    else if (s.state === "watching") { big = "WAIT"; sub = `${s.name}: ${s.detail}`; }
+    else if (s.state === "closed") { big = "NO SETUP OPEN"; sub = list.map(x => `${x.name} ${x.detail}`).join(" · "); }
+    else { big = "SETUPS OFF"; sub = "Turn a setup on in Settings > Entries."; }
+    $("sigSetup").textContent = s.name.toUpperCase();
+  }
+  card.dataset.state = state;
+  $("sigBig").textContent = big; $("sigSub").textContent = sub;
+  $("sigProg").style.width = (prog * 100) + "%";
+  const key = state === "go" ? s.key + s.side : null;
+  if (key && key !== lastSig) chime();
+  lastSig = key;
 }
 
-function renderWallet(a, L){
-  $("wLabel").textContent = L ? `KALSHI ${S.mode.toUpperCase()}` : "PAPER";
-  const big = $("wPnl"); big.textContent = money(a.pnl, true); big.className = "bign " + (a.pnl > 0 ? "pos" : a.pnl < 0 ? "neg" : "");
-  $("wPnlPct").textContent = a.start ? `${a.pnl >= 0 ? "+" : ""}${(a.pnl / a.start * 100).toFixed(2)}% since start` : "";
-  $("wBalLabel").textContent = L ? "Bot bankroll" : "Balance";
-  $("wBal").textContent = money(a.balance) + (L ? ` (cash ${money(L.cash_crypto)})` : "");
-  $("wStart").textContent = money(a.start);
-  signed($("wToday"), a.today);
-  $("wDaily").textContent = money(-S.limits.daily);
-  $("wWin").textContent = a.windows ? `${a.wins}/${a.windows}` : "0";
-  $("wRate").textContent = a.windows ? Math.round(a.wins / a.windows * 100) + "%" : "–";
-  $("wTrade").textContent = money(S.limits.trade);
+function renderSetups(){
+  const L = S.setups || [];
+  if (!L.length) { $("setups").innerHTML = `<div class="mut">Checklists appear once the window has prices.</div>`; return; }
+  const label = {go: "BUY", confirming: "CONFIRMING", blocked: "BLOCKED", in: "BOUGHT", watching: "WATCHING", closed: "CLOSED", off: "OFF"};
+  $("setups").innerHTML = L.map(x => `<div class="setup" data-state="${x.state}">
+      <h5>${esc(x.name)}${x.side ? ` <span class="${x.side === "up" ? "pos" : "neg"}">${x.side.toUpperCase()}</span>` : ""}<span class="st">${label[x.state]}</span></h5>
+      <div class="why">${esc(x.detail)}</div>
+      <ul>${x.checks.map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
+    </div>`).join("");
+}
+
+function renderAction(){
+  const A = S.last_action;
+  if (!A) return;
+  if (lastAction === null) { lastAction = A.id; return; }        // don't replay old ones on page load
+  if (A.id === lastAction) return;
+  lastAction = A.id;
+  const f = $("flash"), side = A.side.toUpperCase();
+  f.classList.toggle("exit", A.kind === "exit");
+  $("flashK").textContent = A.kind === "entry" ? `BOUGHT · ${A.strategy.toUpperCase()}` : `CLOSED · ${A.why.replace("-", " ").toUpperCase()}`;
+  $("flashV").innerHTML = A.kind === "entry" ? `<span class="${A.side === "up" ? "pos" : "neg"}">${fmtN(A.shares)} ${side}</span> @ ${cents(A.price)}`
+    : `Bought ${fmtN(A.shares)} ${side} to lock it in`;
+  $("flashS").textContent = A.kind === "entry" ? `${money(A.cost)} on this bet` : `at ${cents(A.price)}`;
+  f.classList.remove("show"); void f.offsetWidth; f.classList.add("show");
+  const b = $("burst"); b.className = "burst"; void b.offsetWidth; b.className = "burst " + (A.kind === "entry" ? "go" : "exit");
+  chime(true);
 }
 
 function renderFooter(w){
@@ -767,50 +867,21 @@ function renderFooter(w){
 
 function renderOdds(w){
   const up = w.up || {}, p = w.p_up, has = up.bid != null && up.ask != null;
-  $("oMe").textContent = p == null ? "–" : pct(p, 1);
-  $("oMkt").textContent = has ? `${cents(up.bid)}/${cents(up.ask)}` : "–";
-  const mid = has ? (up.bid + up.ask) / 2 : null, e = p != null && mid != null ? p - mid : null;
-  $("oEdge").textContent = e == null ? "–" : (e >= 0 ? "+" : "−") + Math.abs(e * 100).toFixed(1) + "pt";
-  $("oEdge").className = "v " + (e == null ? "" : Math.abs(e) < .02 ? "mut" : e > 0 ? "pos" : "neg");
+  $("oMe").textContent = p == null ? "–" : pct(p, 0);
+  $("oMkt").textContent = has ? `${cents(up.bid)}–${cents(up.ask)}` : "–";
   $("rMkt").style.display = has ? "" : "none";
   if (has) { $("rMkt").style.left = `calc(${up.bid * 100}% - 2px)`; $("rMkt").style.width = `calc(${(up.ask - up.bid) * 100}% + 4px)`; }
   $("rMe").style.display = p == null ? "none" : ""; if (p != null) $("rMe").style.left = (p * 100) + "%";
-  let read = "";
-  if (S.trading && !S.calibrated) read = `Lining feeds up with Kalshi's index. Trading starts at ${hm(S.next_window)}.`;
-  else if (p != null && has) {
-    read = Math.abs(e) < .02 ? "Bot and Kalshi agree. Mostly collecting the spread." : `Bot rates <b>${e > 0 ? "UP" : "DOWN"}</b> ${Math.round(Math.abs(e) * 100)} points better than Kalshi.`;
-    if (w.p_model != null && Math.abs(w.p_model - p) >= .03) read += ` Model alone: ${pct(w.p_model)}, blended for safety.`;
-  } else if (!S.trading) read = "Press START when ready. Nothing is bought until you do.";
-  $("read").innerHTML = read;
 }
 
-function renderInventory(w, left){
-  const pos = w.pos || {up: 0, down: 0, cost: 0}, has = pos.up || pos.down;
-  const ifUp = has ? pos.up - pos.cost : null, ifDown = has ? pos.down - pos.cost : null;
-  const scale = Math.max(1, Math.abs(ifUp || 0), Math.abs(ifDown || 0));
-  [["payUp", ifUp], ["payDown", ifDown]].forEach(([id, v]) => {
-    const b = $(id), half = v == null ? 0 : Math.abs(v) / scale * 50;
-    b.style.width = half + "%"; b.style.left = v >= 0 ? "50%" : (50 - half) + "%"; b.style.background = v >= 0 ? C.up : C.down;
-    signed($(id + "V"), v);
-  });
-  const paired = Math.min(pos.up, pos.down), xu = pos.up - paired, xd = pos.down - paired, tot = Math.max(pos.up + pos.down, 1), seg = $("holdMeter").children;
-  seg[0].style.width = (paired * 2 / tot * 100) + "%"; seg[1].style.width = (xu / tot * 100) + "%"; seg[2].style.width = (xd / tot * 100) + "%";
-  $("holdTxt").innerHTML = has ? `<b>${fmtN(paired)}</b> PAIRED${xu ? ` <b class="pos">+${fmtN(xu)} UP</b>` : ""}${xd ? ` <b class="neg">+${fmtN(xd)} DN</b>` : ""}` : "none";
-  const lim = S.limits.window;
-  $("budgetBar").style.width = Math.min(100, pos.cost / Math.max(lim, .01) * 100) + "%";
-  $("budgetTxt").innerHTML = `<b>${money(pos.cost)}</b> / ${money(lim)}`;
-  $("quotes").innerHTML = w.quotes.length ? w.quotes.map(q => `<li><span class="chip ${q.side}">${q.side === "up" ? "UP" : "DN"}</span><span>${fmtN(q.size)} @ ${cents(q.price)}</span><span class="mut">${money(q.size * q.price)}</span></li>`).join("")
-    : `<li class="mut">${!S.trading ? "Not quoting while stopped" : !S.calibrated ? "Waiting for calibration" : pos.cost >= lim - .5 ? "Window budget used" : "None right now"}</li>`;
-  const b = w.book;
-  if (!b || (!b.a.length && !b.b.length)) { $("ladder").innerHTML = `<tr><td class="mut">No prices yet</td></tr>`; return; }
-  const asks = b.a.slice(0, 6).reverse(), bids = b.b.slice(0, 6), max = Math.max(...asks.map(x => x[1]), ...bids.map(x => x[1]), 1);
-  const myUp = new Set(w.quotes.filter(q => q.side === "up").map(q => q.price.toFixed(3))), myDn = new Set(w.quotes.filter(q => q.side === "down").map(q => (1 - q.price).toFixed(3)));
-  const size = s => s >= 1000 ? (s / 1000).toFixed(1) + "k" : s >= 10 ? Math.round(s) : fmtN(s);
-  const row = (px, s, k) => { const mine = (k === "bid" ? myUp : myDn).has(px.toFixed(3)) ? '<span class="mine"></span>' : "";
-    const bar = `<div style="width:calc(${s / max * 100}% - 8px)"></div><span>${size(s)}</span>`;
-    return k === "ask" ? `<tr><td></td><td class="px">${mine}${cents(px)}</td><td class="bc ask">${bar}</td></tr>` : `<tr><td class="bc bid">${bar}</td><td class="px">${mine}${cents(px)}</td><td></td></tr>`; };
-  const spread = asks.length && bids.length ? `── ${((asks[asks.length - 1][0] - bids[0][0]) * 100).toFixed(1)}¢ SPREAD ──` : "";
-  $("ladder").innerHTML = asks.map(x => row(x[0], x[1], "ask")).join("") + `<tr class="sp"><td colspan="3">${spread}</td></tr>` + bids.map(x => row(x[0], x[1], "bid")).join("");
+function renderTapeTbl(){
+  const T = S.tape || [];
+  $("tapeTxt").textContent = T.length ? `${T.length} recent · real traders` : "real traders, this window";
+  if (!T.length) { $("tapeTbl").innerHTML = `<tr><td class="mut">No trades in this window yet.</td></tr>`; return; }
+  const fresh = new Set();
+  $("tapeTbl").innerHTML = T.map(t => { const k = `${t.t}|${t.side}|${t.price}|${t.size}`, isNew = seenTape.size && !seenTape.has(k); fresh.add(k);
+    return `<tr class="${isNew ? "tp-new" : ""} ${t.usd >= 100 ? "big-trade" : ""}"><td>${hms(t.t)}</td><td><span class="chip ${t.side}">BUY ${t.side === "up" ? "UP" : "DOWN"}</span></td><td class="r">${fmtN(t.size)} @ ${cents(t.price)}</td><td class="r">${money(t.usd)}</td></tr>`; }).join("");
+  seenTape = fresh;
 }
 
 function renderBlotter(){
@@ -824,64 +895,36 @@ function renderBlotter(){
 function renderRules(){
   const rows = S.rules || [], bad = rows.filter(r => !r.ok).length;
   $("rules").innerHTML = rows.map(r => `<li class="${r.ok ? "" : "no"}"><span class="dot ${r.ok ? "on" : ""}" style="${r.ok ? "" : "background:var(--down)"}"></span><b>${esc(r.name)}</b><span>${esc(r.detail)}</span></li>`).join("");
-  $("rulesTxt").innerHTML = !S.trading ? "not running" : bad ? `<span class="neg">${bad} BLOCKING</span>` : `<span class="pos">ALL CLEAR</span>`;
-  $("entryNote").textContent = S.entry_note || "–";
+  $("rulesTxt").innerHTML = !S.trading ? "bot stopped: signals only" : bad ? `<span class="neg">${bad} RULE${bad > 1 ? "S" : ""} BLOCKING</span>` : `<span class="pos">RULES ALL CLEAR</span>`;
 }
 
 function renderPerf(){
   const p = S.perf; if (!p) return;
   const m = v => v == null ? "–" : money(v, true), cls = v => v == null ? "" : v >= 0 ? "pos" : "neg";
-  const st = [["WINDOWS", p.windows], ["WIN RATE", p.win_rate == null ? "–" : pct(p.win_rate)], ["TOTAL", m(p.total), cls(p.total)],
+  const st = [["WIN RATE", p.win_rate == null ? "–" : pct(p.win_rate)],
     ["PROFIT FACTOR", p.profit_factor ?? "–", p.profit_factor == null ? "" : p.profit_factor >= 1 ? "pos" : "neg"],
-    ["AVG WIN", m(p.avg_win), "pos"], ["AVG LOSS", m(p.avg_loss), "neg"], ["PER WINDOW", m(p.expectancy), cls(p.expectancy)],
-    ["MAX DRAWDOWN", money(p.max_drawdown), p.max_drawdown < 0 ? "neg" : ""], ["BEST", m(p.best), "pos"], ["WORST", m(p.worst), "neg"],
-    ["STREAK", p.streak || "–"], ["CONSISTENCY", p.consistency ?? "–"]];
+    ["AVG WIN", m(p.avg_win), "pos"], ["AVG LOSS", m(p.avg_loss), "neg"]];
   $("stats").innerHTML = st.map(([k, v, c]) => `<div><div class="k">${k}</div><div class="v ${c || ""}">${v}</div></div>`).join("");
-  const mx = Math.max(.01, ...p.by_hour.map(Math.abs));
-  $("hours").innerHTML = p.by_hour.map((v, h) => `<div title="${String(h).padStart(2, "0")}:00 ${money(v, true)}" style="height:${Math.max(4, Math.abs(v) / mx * 100)}%;${v ? `background:${v > 0 ? C.up : C.down}` : ""}"></div>`).join("");
   const mo = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(1) + "¢";
-  if (p.by_strategy.length) $("bystrat").innerHTML = p.by_strategy.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.fills}</td><td class="r">${fmtN(r.contracts)}</td><td class="r">${mo(r.mo5)} / ${mo(r.mo30)}</td><td class="r ${cls(r.pnl)}">${money(r.pnl, true)}${r.open ? ` <span class="mut">(+${r.open} open)</span>` : ""}</td></tr>`).join("");
+  if (p.by_strategy.length) $("bystrat").innerHTML = p.by_strategy.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.fills}</td><td class="r">${fmtN(r.contracts)}</td><td class="r">${mo(r.mo5)} / ${mo(r.mo30)}</td><td class="r ${cls(r.pnl)}">${money(r.pnl, true)}${r.open ? ` <span class="mut">(${r.open} open)</span>` : ""}</td></tr>`).join("");
   const ex = Object.entries(p.exits || {});
-  $("exitsTxt").textContent = ex.length ? "Early exits: " + ex.map(([k, n]) => `${n} ${k.replace("-", " ")}`).join(", ") : "No early exits yet. Exits close a position by buying the other side.";
+  $("exitsTxt").textContent = ex.length ? "Early exits: " + ex.map(([k, n]) => `${n} ${k.replace("-", " ")}`).join(", ") : "No early exits yet.";
 }
 
-function renderSystem(L){
-  const a = [["Calibrated", S.calibrated ? `<span class="pos">YES</span>` : `<span class="amb">NO</span>`],
-    ["Gap to Kalshi index", S.calibrated ? money(-S.basis, true) : "–"],
-    ["Volatility / 15m", S.sigma && S.price ? "±" + money(S.sigma * Math.sqrt(900) * S.price) : "–"],
+function renderSystem(){
+  const a = [["Calibrated to Kalshi", S.calibrated ? `<span class="pos">yes</span>` : `<span class="amb">not yet</span>`],
+    ["Gap to Kalshi's index", S.calibrated ? money(-S.basis, true) : "–"],
+    ["Typical 15-min move", S.sigma && S.price ? "±" + money(S.sigma * Math.sqrt(900) * S.price) : "–"],
     ...Object.entries(S.sources).map(([k, s]) => [`<span class="dot ${s.fresh ? "on" : ""}"></span>${k}`, s.price ? money(s.price) : "stale"])];
-  const b = L ? [["Kalshi crypto cash", money(L.cash_crypto)], ["Bankroll cap", money(L.bankroll)], ["Open bids on Kalshi", L.open_orders],
-      ["Last sync", L.synced ? Math.round(S.now - L.synced) + "s ago" : "–"], ["API requests", L.requests],
-      ["API errors", L.errors ? `<span class="neg">${L.errors}</span>` : "0"], ["Rate limited", L.rate_limited], ["Clock offset", L.clock_skew + "s"],
-      ...(L.paused ? [["Orders", `<span class="neg">PAUSED: low cash</span>`]] : [])]
-    : [["Account", "Paper (simulated)"], ["Per trade cap", `${money(S.limits.trade)} (${pct(S.limits.trade_pct)})`], ["Per window cap", money(S.limits.window)],
-       ["Daily stop", money(-S.limits.daily)], ["Sizing", S.limits.sizing || "fixed"]];
-  const dl = rows => rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
-  $("sysA").innerHTML = dl(a); $("sysB").innerHTML = dl(b);
-}
-
-function renderMap(w){
-  const mid = new Date(S.now * 1000); mid.setHours(0, 0, 0, 0); const m0 = mid.getTime() / 1000;
-  const by = {}; S.settled.forEach(r => { const i = Math.floor((r.time - 900 - m0) / 900); if (i >= 0 && i < 96) by[i] = (by[i] || 0) + r.pnl; });
-  const cur = w ? Math.floor((w.open - m0) / 900) : -1;
-  const max = Math.max(1, ...Object.values(by).map(Math.abs));
-  let html = "";
-  for (let i = 0; i < 96; i++) {
-    if (i % 24 === 0) html += `<span class="rl">${String(i / 4).padStart(2, "0")}h</span>`;
-    let bg = "";
-    if (i in by) { const a = .25 + .75 * Math.min(1, Math.abs(by[i]) / max); bg = `background:${by[i] >= 0 ? C.up : C.down};opacity:${a.toFixed(2)}`; }
-    const title = `${String(Math.floor(i / 4)).padStart(2, "0")}:${String(i % 4 * 15).padStart(2, "0")}${i in by ? " " + money(by[i], true) : ""}`;
-    html += `<div class="cell${i === cur ? " cur" : ""}" style="${bg}" title="${title}"></div>`;
-  }
-  $("map").innerHTML = html;
+  $("sysA").innerHTML = a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 }
 
 function renderSettled(){
   const rows = S.settled;
   if (!rows.length) return;
   const tot = rows.reduce((s, r) => s + r.pnl, 0);
-  $("tabTxt").innerHTML = `${rows.length} WINDOWS // <span class="${tot >= 0 ? "pos" : "neg"}">${money(tot, true)}</span>`;
-  $("settled").innerHTML = rows.map(r => `<tr><td>${hm(r.time - 900)}</td><td><span class="chip ${r.winner}">${r.winner === "up" ? "UP" : "DOWN"}</span></td><td class="r">${fmtN(r.up)}</td><td class="r">${fmtN(r.down)}</td><td class="r">${fmtN(r.paired)}</td><td class="r">${money(r.cost)}</td><td class="r">${money(r.fees)}</td><td class="r ${r.pnl >= 0 ? "pos" : "neg"}">${money(r.pnl, true)}</td><td class="r">${money(r.balance)}</td></tr>`).join("");
+  $("tabTxt").innerHTML = `${rows.length} windows · <span class="${tot >= 0 ? "pos" : "neg"}">${money(tot, true)}</span>`;
+  $("settled").innerHTML = rows.map(r => `<tr><td>${hm(r.time - 900)}</td><td><span class="chip ${r.winner}">${r.winner === "up" ? "UP" : "DOWN"}</span></td><td class="r">${fmtN(r.up)}</td><td class="r">${fmtN(r.down)}</td><td class="r">${money(r.cost)}</td><td class="r">${money(r.fees)}</td><td class="r ${r.pnl >= 0 ? "pos" : "neg"}">${money(r.pnl, true)}</td><td class="r">${money(r.balance)}</td></tr>`).join("");
 }
 
 /* ---------- canvas helpers ---------- */
@@ -926,17 +969,34 @@ function drawPrice(w){
   if (hover) crossV(c, x(hover.t), padT, H - padB);
 }
 
-function drawProb(w){
-  const cv = $("probChart"), [c, W, H] = setup(cv), x1 = W - 34, padT = 4, padB = 4;
-  const x = t => (t - w.open) / (w.close - w.open) * x1, y = v => padT + (1 - v) * (H - padT - padB);
-  c.fillStyle = C.amber + "14"; c.fillRect(x(w.close - 60), padT, x1 - x(w.close - 60), H - padT - padB);
-  gridLines(c, W, H, 0, x1, 2, i => ["100", "50", "0"][i] + "%", padT, padB);
-  const line = (idx, col, wd, glow) => { c.strokeStyle = col; c.lineWidth = wd; c.shadowBlur = glow; c.shadowColor = col; c.beginPath(); let on = false;
-    w.path.forEach(p => { if (p[0] < w.open || p[idx] == null) { on = false; return; } on ? c.lineTo(x(p[0]), y(p[idx])) : c.moveTo(x(p[0]), y(p[idx])); on = true; }); c.stroke(); c.shadowBlur = 0; };
-  line(3, C.muted, 1.2, 0); line(2, C.cyan, 1.6, 6);
+function crossV(c, xx, t, b){ c.strokeStyle = C.muted; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(Math.round(xx) + .5, t); c.lineTo(Math.round(xx) + .5, b); c.stroke(); c.setLineDash([]); }
+
+function drawBtc(){
+  if (range === "win") { if (S.window) drawPrice(S.window); return; }
+  const cv = $("priceChart"), [c, W, H] = setup(cv), padT = 6, padB = 16, x1 = W - PR, span = +range;
+  const pts = (S.btc_hist || []).filter(p => p[0] >= S.now - span).concat(S.price ? [[S.now, S.price]] : []);
+  if (pts.length < 2) { c.fillStyle = C.faint; c.fillText("Collecting BTC history. It builds up while kalbot is open.", 6, H / 2); cv._g = null; return; }
+  const t0 = S.now - span, x = t => (t - t0) / span * x1, w = S.window;
+  const vals = pts.map(p => p[1]).concat(w && w.strike ? [w.strike] : []);
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * .1, 10); lo -= pad; hi += pad;
+  const y = v => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+  cv._g = {x, y, pts, w: {open: t0, close: S.now}};
+  // 15-minute windows as alternating bands
+  for (let t = Math.floor(t0 / 900) * 900; t < S.now; t += 900) if ((t / 900) % 2) { c.fillStyle = "#ffffff06"; c.fillRect(x(Math.max(t, t0)), padT, x(Math.min(t + 900, S.now)) - x(Math.max(t, t0)), H - padT - padB); }
+  gridLines(c, W, H, 0, x1, 4, i => "$" + Math.round(hi - (hi - lo) * i / 4).toLocaleString(), padT, padB);
+  c.fillStyle = C.faint; const step = span <= 3600 ? 900 : 3600;
+  for (let t = Math.ceil(t0 / step) * step; t <= S.now; t += step) { c.textAlign = "center"; c.fillText(hm(t), x(t), H - 6); } c.textAlign = "left";
+  if (w && w.strike) { const ys = y(w.strike); c.strokeStyle = C.amber; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(x(w.open), ys); c.lineTo(x1, ys); c.stroke(); c.setLineDash([]);
+    c.fillStyle = C.amber; c.fillRect(x1 + 2, ys - 8, PR - 4, 16); c.fillStyle = C.bg; c.fillText(Math.round(w.strike).toLocaleString(), x1 + 6, ys); }
+  const g = c.createLinearGradient(0, padT, 0, H - padB); g.addColorStop(0, C.cyan + "33"); g.addColorStop(1, C.cyan + "00");
+  c.beginPath(); pts.forEach((p, i) => i ? c.lineTo(x(p[0]), y(p[1])) : c.moveTo(x(p[0]), y(p[1])));
+  c.strokeStyle = C.cyan; c.lineWidth = 1.6; c.shadowBlur = 6; c.shadowColor = C.cyan; c.stroke(); c.shadowBlur = 0;
+  c.lineTo(x(pts[pts.length - 1][0]), H - padB); c.lineTo(x(pts[0][0]), H - padB); c.closePath(); c.fillStyle = g; c.fill();
+  const last = pts[pts.length - 1], ly = y(last[1]);
+  c.fillStyle = C.text; c.beginPath(); c.arc(x(last[0]), ly, 3, 0, 7); c.fill();
+  c.fillStyle = C.cyan; c.fillRect(x1 + 2, ly - 8, PR - 4, 16); c.fillStyle = C.bg; c.fillText(Math.round(last[1]).toLocaleString(), x1 + 6, ly);
   if (hover) crossV(c, x(hover.t), padT, H - padB);
 }
-function crossV(c, xx, t, b){ c.strokeStyle = C.muted; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(Math.round(xx) + .5, t); c.lineTo(Math.round(xx) + .5, b); c.stroke(); c.setLineDash([]); }
 
 function drawRadar(w, left, clockTxt, d){
   const cv = $("radar"), [c, W, H] = setup(cv), cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 18;
@@ -990,61 +1050,28 @@ function drawRadar(w, left, clockTxt, d){
   c.strokeStyle = C.cyan + "88"; c.lineWidth = 1; c.beginPath(); c.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner); c.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); c.stroke();
   // center readout
   $("rClock").textContent = clockTxt; $("rClock").className = "t" + (left <= 60 ? " amb" : "");
-  $("rLab").textContent = left <= 60 ? "SETTLEMENT MINUTE" : "T-MINUS";
+  $("rLab").textContent = left <= 60 ? "SETTLEMENT MINUTE" : "ENDS IN";
   const rd = $("rDelta"); rd.textContent = d == null ? "NO TARGET YET" : `${d >= 0 ? "UP" : "DOWN"} ${money(Math.abs(d))}`; rd.className = "d " + (d == null ? "mut" : d >= 0 ? "pos" : "neg");
 }
 
-function drawVol(w){
-  const cv = $("volChart"), [c, W, H] = setup(cv), x1 = W - 8, padB = 16, padT = 6;
-  const p = w.path.filter(q => q[0] >= w.open - 60).map(q => q[1]);
-  const r = []; for (let i = 1; i < p.length; i++) if (p[i - 1] && p[i] !== p[i - 1]) r.push(Math.log(p[i] / p[i - 1]) * 1e4);   // skip flat seconds
-  const sig = S.sigma ? S.sigma * 1e4 : null;
-  $("volTxt").textContent = sig ? `σ ${sig.toFixed(2)}bp/s // ${r.length} moves` : "–";
-  const lim = Math.max(1.5, (sig || 1) * 4), bins = 31, cnt = new Array(bins).fill(0);
-  r.forEach(v => { const b = Math.round((Math.max(-lim, Math.min(lim, v)) + lim) / (2 * lim) * (bins - 1)); cnt[b]++; });
-  const maxC = Math.max(1, ...cnt), bw = x1 / bins;
-  gridLines(c, W, H, 0, x1, 3, null, padT, padB);
-  cnt.forEach((n, i) => { const h = n / maxC * (H - padT - padB), xx = i * bw, center = (i - (bins - 1) / 2) / ((bins - 1) / 2) * lim;
-    const g = c.createLinearGradient(0, H - padB - h, 0, H - padB); const col = center > 0 ? C.up : center < 0 ? C.down : C.violet;
-    g.addColorStop(0, col + "CC"); g.addColorStop(1, col + "22"); c.fillStyle = g; c.fillRect(xx + 1, H - padB - h, bw - 2, h); });
-  if (sig && r.length > 5) { // expected bell curve from the bot's volatility estimate
-    c.strokeStyle = C.violet; c.lineWidth = 1.5; c.shadowBlur = 6; c.shadowColor = C.violet; c.beginPath();
-    const s2 = sig; for (let i = 0; i <= 120; i++) { const v = -lim + 2 * lim * i / 120, dens = Math.exp(-v * v / (2 * s2 * s2)); const yy = H - padB - dens * (H - padT - padB) * .95;
-      i ? c.lineTo(i / 120 * x1, yy) : c.moveTo(0, yy); } c.stroke(); c.shadowBlur = 0; }
-  c.fillStyle = C.faint; c.textAlign = "center"; [-lim, -lim / 2, 0, lim / 2, lim].forEach(v => c.fillText((v > 0 ? "+" : "") + v.toFixed(1) + "bp", (v + lim) / (2 * lim) * x1, H - 6)); c.textAlign = "left";
-  if (!r.length) { c.fillStyle = C.faint; c.fillText("collecting samples…", 8, H / 2); }
-}
-
-function drawPnl(rows){
-  const cv = $("pnlChart"), [c, W, H] = setup(cv), x1 = W - PR, mid = H / 2;
-  gridLines(c, W, H, 0, x1, 2, null, 6, 6);
-  if (!rows.length) { c.fillStyle = C.faint; c.fillText("Each settled window becomes a bar here.", 6, mid - 12); return; }
-  const max = Math.max(...rows.map(r => Math.abs(r.pnl)), .5); let cum = 0; const cums = rows.map(r => cum += r.pnl), cmax = Math.max(max, ...cums.map(Math.abs));
-  const n = Math.max(rows.length, 12), bw = x1 / n;
-  rows.forEach((r, i) => { const h = Math.abs(r.pnl) / cmax * (mid - 8); c.fillStyle = r.pnl >= 0 ? C.up : C.down; c.shadowBlur = 6; c.shadowColor = c.fillStyle;
-    c.fillRect(i * bw + bw * .2, r.pnl >= 0 ? mid - h : mid, bw * .6, Math.max(1, h)); });
-  c.shadowBlur = 0; c.strokeStyle = C.cyan; c.lineWidth = 1.5; c.beginPath();
-  cums.forEach((v, i) => { const xx = i * bw + bw / 2, yy = mid - v / cmax * (mid - 8); i ? c.lineTo(xx, yy) : c.moveTo(xx, yy); }); c.stroke();
-  c.fillStyle = C.faint; c.fillText("+" + money(cmax), x1 + 6, 8); c.fillText(money(-cmax), x1 + 6, H - 8);
-  const last = cums[cums.length - 1]; c.fillStyle = last >= 0 ? C.up : C.down; c.fillText(money(last, true), x1 + 6, mid - last / cmax * (mid - 8));
-  $("pnlTxt").textContent = `${rows.length} windows // total ${money(last, true)}`;
-}
-
-/* hover on time charts */
-["priceChart", "probChart"].forEach(id => {
-  const cv = $(id);
+/* hover on the BTC chart */
+(() => {
+  const cv = $("priceChart");
   cv.addEventListener("mousemove", e => {
-    if (!S || !S.window) return; const w = S.window, r = cv.getBoundingClientRect(), x1 = id === "priceChart" ? r.width - PR : r.width - 34;
-    const t = w.open + (e.clientX - r.left) / x1 * (w.close - w.open);
-    let best = null; for (const p of w.path) if (p[0] >= w.open && (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t))) best = p;
+    if (!S) return; const r = cv.getBoundingClientRect(), x1 = r.width - PR;
+    const win = range === "win" && S.window, w = S.window;
+    const t0 = win ? w.open : S.now - +range, t1 = win ? w.close : S.now;
+    const t = t0 + (e.clientX - r.left) / x1 * (t1 - t0);
+    const src = win ? w.path.filter(p => p[0] >= w.open) : (S.btc_hist || []);
+    let best = null; for (const p of src) if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
     if (!best) return; hover = {t: best[0]};
-    const dd = w.strike ? best[1] - w.strike : null, tip = $("tip");
-    tip.innerHTML = `<div><span>${hms(best[0])}</span></div><div><span>BTC</span>${money(best[1])}</div>${dd != null ? `<div><span>VS TGT</span><b class="${dd >= 0 ? "pos" : "neg"}">${money(dd, true)}</b></div>` : ""}<div><span>BOT</span>${pct(best[2], 1)}</div><div><span>KALSHI</span>${best[3] == null ? "–" : pct(best[3], 1)}</div>`;
+    const dd = w && w.strike ? best[1] - w.strike : null, tip = $("tip");
+    tip.innerHTML = `<div><span>${hms(best[0])}</span></div><div><span>BTC</span>${money(best[1])}</div>${dd != null ? `<div><span>VS TARGET</span><b class="${dd >= 0 ? "pos" : "neg"}">${money(dd, true)}</b></div>` : ""}${win && best[2] != null ? `<div><span>BOT</span>${pct(best[2], 1)}</div><div><span>KALSHI</span>${best[3] == null ? "–" : pct(best[3], 1)}</div>` : ""}`;
     tip.style.left = Math.min(e.clientX + 14, innerWidth - 180) + "px"; tip.style.top = (e.clientY + 14) + "px"; tip.classList.add("show");
-    drawPrice(w); drawProb(w);
+    drawBtc();
   });
-  cv.addEventListener("mouseleave", () => { hover = null; $("tip").classList.remove("show"); if (S && S.window) { drawPrice(S.window); drawProb(S.window); } });
-});
+  cv.addEventListener("mouseleave", () => { hover = null; $("tip").classList.remove("show"); S && drawBtc(); });
+})();
 function favicon(color){ const cv = document.createElement("canvas"); cv.width = cv.height = 32; const c = cv.getContext("2d"); c.fillStyle = color; c.fillRect(6, 6, 20, 20); const h = cv.toDataURL(); if ($("favicon").href !== h) $("favicon").href = h; }
 window.addEventListener("resize", () => S && render());
 </script>

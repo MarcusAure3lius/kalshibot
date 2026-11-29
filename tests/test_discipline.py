@@ -314,3 +314,42 @@ def test_engine_relaxes_only_in_paper_and_halts_when_out_of_money():
             await eng.step(MKT.close - 80, 60300.0, {"up": book(.88, .89), "down": book(.11, .13)})
             assert not risk.relaxed and not eng.rules.relaxed
     asyncio.run(go())
+
+
+# ---------------- dashboard data ----------------
+def test_scan_shows_checklists_and_go_signal():
+    from bot.engine import Engine
+    from bot.model import PriceSampler
+
+    class Feed:
+        calibrated, basis = True, 0.0
+        def learn_basis(self, *a): pass
+
+    async def go():
+        with cfg(ENABLE_MOMENTUM=True, ENABLE_LATE_FAV=True, MOM_CONFIRM_S=20, BLACKOUTS="", VOL_MIN_BP=0.0, MIN_DEPTH=10):
+            ex = PaperExchange(quiet); s = PriceSampler(); s.seed_vol(4e-5)
+            for i in range(200):
+                s.add(60000.0, now=MKT.open - 70 + i)
+            eng = Engine(ex, RiskManager(ex.balance), s, Feed())
+            await eng.set_market(MKT)
+            calm = {"up": book(.68, .70), "down": book(.30, .32)}
+            eng.estimate(MKT.open + 60, 60120.0, calm)
+            st = {c["key"]: c for c in eng.scan(MKT.open + 60, 60120.0, calm, False)}
+            assert st["momentum"]["state"] == "closed" and st["latefav"]["state"] == "closed"
+            eng.estimate(MKT.open + 300, 60120.0, calm)
+            st = {c["key"]: c for c in eng.scan(MKT.open + 300, 60120.0, calm, False)}
+            assert st["momentum"]["state"] == "confirming" and st["momentum"]["side"] == "up"
+            st = {c["key"]: c for c in eng.scan(MKT.open + 321, 60120.0, calm, False)}
+            assert st["momentum"]["state"] == "go" and st["momentum"]["progress"] == 1.0
+    asyncio.run(go())
+
+
+def test_profit_by_period():
+    j = Journal(path=os.devnull, load_history=False)
+    now = WED_10
+    for t, pnl, mode in [(now - 3600, 2.0, "paper"), (now - 86400, -1.0, "paper"), (now - 40 * 86400, 5.0, "paper"),
+                         (now - 60, 9.0, "live")]:
+        j.windows.append({"time": t, "pnl": pnl, "mode": mode})
+    p = j.periods(now, "paper")
+    assert p["today"]["pnl"] == 2.0 and p["week"]["pnl"] == 1.0 and p["all"]["pnl"] == 6.0 and p["all"]["windows"] == 3
+    assert j.periods(now, "live")["today"]["pnl"] == 9.0
