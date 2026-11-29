@@ -27,6 +27,7 @@ UPDATE = {"current": updater.version(), "latest": None, "available": False, "sou
 def full_state():
     s = bot.state()
     s["version"] = updater.version()
+    s["version_label"] = updater.label(s["version"])
     s["update"] = UPDATE
     return s
 

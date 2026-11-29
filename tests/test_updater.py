@@ -37,20 +37,20 @@ def test_update_replaces_code_and_keeps_user_files():
     try:
         _install(tmp, "2026.11.28.4")
         updater.ROOT = tmp
-        rel = _release("2026.12.1.1")
-        updater._get = lambda url: b"2026.12.1.1\n" if "raw.githubusercontent" in url else rel
+        rel = _release("2026.12.1.5")
+        updater._get = lambda url: b"2026.12.1.5\n" if "raw.githubusercontent" in url else rel
         info = updater.check()
         assert info["available"] and info["source"] == "someone/kalbot@main"
         ok, msg = updater.apply()
-        assert ok and "2026.12.1.1" in msg
+        assert ok and "v4 -> v5" in msg
         read = lambda p: open(os.path.join(tmp, p)).read()
-        assert read("VERSION") == "2026.12.1.1" and read("app.py") == "new app" and read("web/index.html") == "new ui"
+        assert read("VERSION") == "2026.12.1.5" and read("app.py") == "new app" and read("web/index.html") == "new ui"
         assert read("bot/new.py") == "x"
         assert read("keys/kalshi_private_key.pem") == "SECRET"           # never touched
         assert json.loads(read("settings.json")) == {"MODE": "live"}
         assert read("journal.csv") == "history" and read("start.bat") == "old launcher"
         assert read("backup/2026.11.28.4/app.py") == "old app"          # rollback copy
-        assert updater.apply() == (True, "Already up to date (2026.12.1.1).")
+        assert updater.apply() == (True, "Already up to date (v5).")
     finally:
         updater.ROOT, updater._get = old_root, old_get
         shutil.rmtree(tmp, ignore_errors=True)
@@ -73,3 +73,8 @@ def test_bad_download_changes_nothing():
     finally:
         updater.ROOT, updater._get = old_root, old_get
         shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_simple_version_numbers_beat_old_dated_ones():
+    assert updater.number("2026.11.28.5") == 5 and updater.number("6") == 6 and updater.label("v7") == "v7"
+    assert updater._key("6") > updater._key("2026.11.28.5") and updater._key("10") > updater._key("9")

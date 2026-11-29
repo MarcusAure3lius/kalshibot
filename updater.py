@@ -55,11 +55,21 @@ def source():
     return repo, (branch or "main")
 
 
+def number(v):
+    """Release number shown as v5, v6, ... The VERSION file stores it as year.month.day.N
+    ("2026.11.28.6" = v6) so copies running older updaters still see each release as newer."""
+    parts = [int(p) if p.isdigit() else 0 for p in str(v).strip().lstrip("vV").replace("-", ".").split(".")]
+    if len(parts) > 1 and parts[0] >= 2000:
+        return parts[-1]
+    return parts[0] if parts else 0
+
+
+def label(v):
+    return f"v{number(v)}"
+
+
 def _key(v):
-    out = []
-    for part in v.replace("-", ".").split("."):
-        out.append(int(part) if part.isdigit() else 0)
-    return out
+    return number(v)
 
 
 def _get(url):
@@ -91,7 +101,7 @@ def apply():
     if info["error"]:
         return False, info["error"]
     if not info["available"]:
-        return True, f"Already up to date ({info['current']})."
+        return True, f"Already up to date ({label(info['current'])})."
     repo, branch = source()
     try:
         data = _get(f"https://codeload.github.com/{repo}/zip/refs/heads/{branch}")
@@ -120,7 +130,7 @@ def apply():
                 shutil.copytree(new, old)
             else:
                 shutil.copy2(new, old)
-    return True, f"Updated {info['current']} -> {info['latest']}."
+    return True, f"Updated {label(info['current'])} -> {label(info['latest'])}."
 
 
 if __name__ == "__main__":

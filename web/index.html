@@ -269,6 +269,7 @@ footer .sp{flex:1}
 .drawer.open{transform:none}
 .d-head{display:flex;align-items:center;padding:12px 14px;border-bottom:1px solid var(--line)}
 .d-head h2{margin:0;font-size:12px;letter-spacing:.14em;flex:1}
+.ver{font-size:10.5px;letter-spacing:.06em;color:var(--muted);border:1px solid var(--line);border-radius:3px;padding:1px 6px;margin-left:8px;vertical-align:1px}
 .presets{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;padding:12px 14px 4px}
 .preset{border:1px solid var(--line);border-radius:4px;padding:8px;text-align:left}
 .preset b{display:block;font-size:11px;letter-spacing:.08em}
@@ -484,7 +485,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
 <div class="scrim" id="scrim"></div>
 <aside class="drawer" id="drawer" aria-label="Settings" aria-hidden="true">
-  <div class="d-head"><h2>SETTINGS</h2><button class="btn" id="closeSettings">CLOSE</button></div>
+  <div class="d-head"><h2>SETTINGS <span class="ver" id="verTag" title="kalbot version"></span></h2><button class="btn" id="closeSettings">CLOSE</button></div>
   <div class="presets" role="group" aria-label="Risk presets">
     <button class="preset" data-p="careful"><b>CAREFUL</b><span>2% per trade, 1 entry per window, stops after 2 losses</span></button>
     <button class="preset" data-p="balanced"><b>BALANCED</b><span>5% per trade, 2 entries per window (default)</span></button>
@@ -625,7 +626,7 @@ function buildSettings(){
       const r = await fetch("/api/update/check", {method: "POST"}).then(r => r.json()).catch(() => null);
       if (!r) return updNote("The bot didn't respond.", "err");
       if (S) S.update = r; renderUpdate();
-      updNote(r.error ? r.error : r.available ? `Version ${r.latest} is ready.` : "You have the newest version.", r.error ? "err" : "ok");
+      updNote(r.error ? r.error : r.available ? `${vlab(r.latest)} is ready.` : "You have the newest version.", r.error ? "err" : "ok");
     };
     $("updApply").onclick = applyUpdate;
   }
@@ -654,12 +655,14 @@ function buildSettings(){
   markDirty(); markPreset();
 }
 function updNote(t, cls){ if ($("updNote")) { $("updNote").textContent = t; $("updNote").className = "note " + cls; } }
+const vlab = v => { if (!v) return "–"; const p = String(v).replace(/^v/i, "").split("."); return "v" + (p.length > 1 && +p[0] >= 2000 ? p[p.length - 1] : p[0]); };
 function renderUpdate(){
+  if (S && $("verTag")) $("verTag").textContent = S.version_label || vlab(S.version);
   const u = S && S.update; if (!u) return;
   $("updBtn").classList.toggle("show", !!u.available);
   if (!$("updInfo")) return;
-  $("updInfo").innerHTML = `<dt>This version</dt><dd>${esc(S.version || u.current)}</dd>
-    <dt>Newest</dt><dd class="${u.available ? "amb" : ""}">${esc(u.latest || "–")}</dd>
+  $("updInfo").innerHTML = `<dt>This version</dt><dd>${esc(vlab(S.version || u.current))}</dd>
+    <dt>Newest</dt><dd class="${u.available ? "amb" : ""}">${esc(u.latest ? vlab(u.latest) : "–")}</dd>
     <dt>Source</dt><dd>${esc(u.source || "not set")}</dd>`;
   $("updApply").disabled = !u.available;
 }
