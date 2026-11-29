@@ -1,0 +1,81 @@
+"""Exit management: take-profit, stop-loss, trailing stop and time stop on open positions.
+
+On Kalshi, closing a position early means buying the opposite side: 10 Up + 10 Down always
+pays exactly $10, so buying the other side locks in the result no matter how BTC ends.
+For an unpaired lot on `side` bought at average `avg` (fees included):
+    result per contract if closed now = 1 - (opposite ask) - fee(opposite ask) - avg
+Exits are never blocked by schedule or discipline rules.
+"""
+import config
+from bot.strategies import TakerOrder
+
+
+def entry_strategy(pos, side):
+    """Which setup opened this side (largest non-exit share count)."""
+    best, n = "", 0.0
+    for (strat, s), shares in pos.side_strategy.items():
+        if s == side and not strat.startswith("exit") and shares > n:
+            best, n = strat, shares
+    return best
+
+
+class ExitManager:
+    def __init__(self):
+        self.peak = {}                    # (ticker, side) -> best result per contract seen
+        self.last_try = {}                # (ticker, side) -> time of last exit attempt
+        self.opened = {}                  # (ticker, side) -> when the open lot was first seen
+
+    def reset(self):
+        self.peak.clear()
+        self.last_try.clear()
+        self.opened.clear()
+
+    def unrealized(self, pos, side, books, fees):
+        """(open contracts, result per contract if closed now) for the unpaired part of `side`."""
+        other = "down" if side == "up" else "up"
+        open_n = pos.shares[side] - pos.shares[other]
+        if open_n < 1 or pos.shares[side] <= 0:
+            return 0, None
+        opp_ask = books[other].best_ask
+        if opp_ask is None:
+            return open_n, None
+        avg = pos.cost[side] / pos.shares[side]
+        return open_n, 1 - opp_ask - fees.per_share(opp_ask) - avg
+
+    def check(self, now, mkt, pos, books, seconds_left):
+        """Return exit orders (buying the opposite side) for any lot that hit a rule."""
+        if not config.ENABLE_EXITS or seconds_left < config.EXITS_STOP_S:
+            return []
+        out = []
+        for side in ("up", "down"):
+            open_n, per = self.unrealized(pos, side, books, mkt.fees)
+            key = (mkt.ticker, side)
+            if per is None or open_n < 1:
+                self.peak.pop(key, None)
+                self.opened.pop(key, None)
+                continue
+            self.opened.setdefault(key, now)
+            strat = entry_strategy(pos, side)
+            if strat == "latefav" and not config.EXIT_LATE_FAV:
+                continue
+            peak = max(self.peak.get(key, per), per)
+            self.peak[key] = peak
+            reason = None
+            if per >= config.TAKE_PROFIT:
+                reason = "take-profit"
+            elif per <= -config.STOP_LOSS:
+                reason = "stop-loss"
+            elif config.TRAIL_STOP and peak >= config.TRAIL_STOP and peak - per >= config.TRAIL_STOP:
+                reason = "trailing-stop"
+            elif (config.TIME_STOP_S and strat == "momentum" and per <= 0
+                  and now - self.opened[key] >= config.TIME_STOP_S):
+                reason = "time-stop"
+            if not reason or now - self.last_try.get(key, 0) < 3:
+                continue
+            self.last_try[key] = now
+            other = "down" if side == "up" else "up"
+            ask = books[other].best_ask
+            limit = min(0.99, round(ask + config.MAX_SLIPPAGE, 4))
+            out.append(TakerOrder(f"exit-{reason}:{strat or side}", other, float(int(open_n)), limit, ask,
+                                  per, f"{reason}: {side} lot at {per * 100:+.1f}¢/contract"))
+        return out

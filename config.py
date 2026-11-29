@@ -1,0 +1,183 @@
+"""Settings for kalbot. Defaults live here; anything changed in the dashboard is saved
+to settings.json and loaded on startup. Code reads config.NAME at call time, so changes
+from the dashboard apply immediately."""
+import json
+import os
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+SETTINGS_FILE = os.path.join(ROOT, "settings.json")
+KEY_FILE = os.path.join(ROOT, "keys", "kalshi_private_key.pem")
+DATA_DIR = os.path.join(ROOT, "data")
+TRADE_LOG = os.path.join(ROOT, "trades.csv")
+JOURNAL_FILE = os.path.join(ROOT, "journal.csv")
+LOG_DIR = os.path.join(ROOT, "logs")
+
+# ---------------- Fixed ----------------
+API = {"live": "https://api.elections.kalshi.com/trade-api/v2",
+       "demo": "https://demo-api.kalshi.co/trade-api/v2",
+       "paper": "https://api.elections.kalshi.com/trade-api/v2"}
+CRYPTO_SHARD = 2           # Kalshi runs crypto markets on exchange shard 2
+QUOTE_TTL_S = 120          # resting bids expire on their own if the bot stops responding
+
+
+def api_base(mode):
+    """KALBOT_API_BASE overrides every mode (used by the test suite's simulated Kalshi)."""
+    return os.environ.get("KALBOT_API_BASE") or API[mode]
+SERIES = "KXBTC15M"
+WINDOW_SECONDS = 900
+TWAP_SECONDS = 60          # Kalshi averages 60 one-second BRTI prints before the close
+PORT = 8765
+
+# ---------------- Editable in the dashboard ----------------
+# (name, default, label, help, group)
+FIELDS = [
+    # ---- Account
+    ("MODE", "paper", "Mode", "paper = simulated money on real Kalshi prices. demo = Kalshi's practice exchange. live = real money.", "Account"),
+    ("PAPER_START_BALANCE", 100.0, "Paper starting balance ($)", "", "Account"),
+    ("PAPER_NONSTOP", True, "Paper: keep trading until I press Stop or the money runs out", "Paper only. Turns off the daily stop, profit lock, weekly stop, drawdown stop, losing-streak pause and daily trade cap so you can watch it trade nonstop. Never applies to Demo or Live.", "Account"),
+    ("PAPER_MAX_TRADES_PER_WINDOW", 4, "Paper: max entries per window", "Paper only, when nonstop is on. Lets several trades be open at once.", "Account"),
+    ("KALSHI_KEY_ID", "", "Kalshi API key ID", "From kalshi.com > Account > API keys. Only needed for demo or live.", "Account"),
+    ("AUTO_UPDATE", True, "Update automatically when started", "Gets the newest version each time you run start.bat. Your key, settings and history are kept.", "Account"),
+    ("UPDATE_REPO", "", "Update source (GitHub owner/repo)", "Leave blank to use the one that came with the bot.", "Account"),
+    ("API_TIER", "basic", "Kalshi API tier", "basic, advanced or premier. Sets how fast the bot may send requests.", "Account"),
+
+    # ---- Schedule: when the bot is allowed to open new trades (your computer's local time)
+    ("TRADE_HOURS", "00:00-23:59", "Trading hours", "One or more ranges, e.g. 09:00-12:00,19:00-23:30. Outside these the bot opens nothing new.", "Schedule"),
+    ("TRADE_DAYS", "Mon,Tue,Wed,Thu,Fri,Sat,Sun", "Trading days", "Comma-separated, e.g. Mon,Tue,Wed,Thu,Fri", "Schedule"),
+    ("BLACKOUTS", "08:28-08:36", "Blackout times", "No new trades in these ranges every day. Default skips 8:30 ET US data releases. Add 13:58-14:10 on Fed days.", "Schedule"),
+
+    # ---- Entries: the setups
+    ("ENABLE_MOMENTUM", True, "Momentum setup", "Buy the side BTC is clearly favoring, mid-window, after the signal holds steady.", "Entries"),
+    ("MOM_START_MIN", 3, "Momentum: earliest minute", "", "Entries"),
+    ("MOM_END_MIN", 11, "Momentum: latest minute", "", "Entries"),
+    ("MOM_Z", 1.0, "Momentum: how clear the lead must be", "In standard deviations of the move still possible. 1.0 = the model gives the side about 84%.", "Entries"),
+    ("MOM_MIN_PRICE", 0.55, "Momentum: lowest price to pay ($)", "", "Entries"),
+    ("MOM_MAX_PRICE", 0.80, "Momentum: highest price to pay ($)", "", "Entries"),
+    ("MOM_CONFIRM_S", 20, "Momentum: signal must hold for (s)", "Waits for confirmation instead of jumping on the first tick.", "Entries"),
+    ("MOM_MIN_EDGE", 0.02, "Momentum: required value ($ per contract)", "Model chance minus price minus fee must be at least this, so it never overpays.", "Entries"),
+    ("TREND_LOOKBACK_S", 60, "Trend check: look back (s)", "Entries need BTC's recent move to agree with the trade.", "Entries"),
+    ("MOM_SPIKE_Z", 3.0, "Momentum: skip after a spike bigger than (std devs)", "Doesn't chase sudden jumps; waits for them to settle.", "Entries"),
+    ("ENABLE_LATE_FAV", True, "Late favorite setup", "In the final minutes, buy a strong favorite and hold to settlement.", "Entries"),
+    ("LATEFAV_START_S", 180, "Late favorite: start at (s left)", "", "Entries"),
+    ("LATEFAV_END_S", 20, "Late favorite: stop at (s left)", "", "Entries"),
+    ("LATEFAV_MIN_PRICE", 0.80, "Late favorite: lowest price ($)", "", "Entries"),
+    ("LATEFAV_MAX_PRICE", 0.94, "Late favorite: highest price ($)", "Above this the payoff is too small for the risk.", "Entries"),
+    ("LATEFAV_Z", 1.5, "Late favorite: how clear the lead must be", "1.5 = the model gives the side about 93%.", "Entries"),
+    ("LATEFAV_MAX_AGAINST_Z", 1.0, "Late favorite: skip if BTC is moving against it by (std devs)", "Avoids buying a favorite while the lead is shrinking fast.", "Entries"),
+    ("ENABLE_MAKER", False, "Market maker setup", "Rest bids on both sides below fair value. No fees, but fills tend to come right before bad moves.", "Entries"),
+    ("ENABLE_LAG", False, "Lag setup (taker)", "Buys when the model disagrees with Kalshi. Lost money in testing.", "Entries"),
+    ("ENABLE_LATE", False, "Final-minute model setup (taker)", "Lost money in testing.", "Entries"),
+
+    # ---- Filters: conditions every new entry must pass
+    ("MAX_SPREAD", 0.03, "Skip if Kalshi's spread is wider than ($)", "", "Filters"),
+    ("MIN_DEPTH", 20, "Skip if fewer contracts than this at the best price", "Avoids thin books where you move the price yourself.", "Filters"),
+    ("MAX_SLIPPAGE", 0.01, "Max slippage per order ($)", "Pays at most this much above the price it saw.", "Filters"),
+    ("VOL_MIN_BP", 0.15, "Skip if BTC is quieter than (bp/s)", "Dead markets: moves too small to matter.", "Filters"),
+    ("VOL_MAX_BP", 2.5, "Skip if BTC is wilder than (bp/s)", "Chaotic markets: outcomes close to a coin flip.", "Filters"),
+    ("NO_TRADE_FIRST_S", 120, "Market maker / lag: skip first (s)", "", "Filters"),
+    ("BUY_MIN_PRICE", 0.15, "Market maker / lag: never buy below ($)", "", "Filters"),
+    ("BUY_MAX_PRICE", 0.85, "Market maker / lag: never buy above ($)", "", "Filters"),
+
+    # ---- Exits
+    ("ENABLE_EXITS", True, "Manage exits", "Close positions early on take-profit, stop-loss or trailing stop by buying the other side, which locks the result.", "Exits"),
+    ("TAKE_PROFIT", 0.10, "Take profit at (+$ per contract)", "", "Exits"),
+    ("STOP_LOSS", 0.12, "Stop loss at (-$ per contract)", "", "Exits"),
+    ("TRAIL_STOP", 0.06, "Trailing stop ($, 0 = off)", "After a gain of at least this much, exit if it gives back this much from its best.", "Exits"),
+    ("TIME_STOP_S", 240, "Time stop (s, 0 = off)", "Close a momentum trade that still isn't in profit after this long.", "Exits"),
+    ("EXITS_STOP_S", 45, "Stop managing exits at (s left)", "In the settlement minute, holding is usually better than paying to exit.", "Exits"),
+    ("EXIT_LATE_FAV", False, "Apply exits to late-favorite trades", "Off = late favorites are held to settlement.", "Exits"),
+
+    # ---- Discipline & risk
+    ("SIZING_MODE", "fixed", "Position sizing", "fixed = same % every trade. vol = smaller when BTC is wild. kelly = bigger when the edge looks bigger.", "Discipline"),
+    ("RISK_PER_TRADE_PCT", 0.05, "Max per trade (share of account)", "0.05 = no single order uses more than 5% of the account.", "Discipline"),
+    ("MAX_WINDOW_PCT", 0.15, "Max per 15-min window (share of account)", "", "Discipline"),
+    ("MAX_TRADES_PER_WINDOW", 2, "Max new entries per window", "", "Discipline"),
+    ("MAX_ENTRIES_PER_SETUP", 1, "Max entries per setup per window", "1 = each setup fires once per window, no adding to the same bet", "Discipline"),
+    ("MAX_TRADES_PER_DAY", 30, "Max new entries per day", "", "Discipline"),
+    ("MAX_LOSS_STREAK", 3, "Pause after this many losing windows in a row", "", "Discipline"),
+    ("COOLDOWN_MIN", 30, "Pause length (minutes)", "", "Discipline"),
+    ("DAILY_PROFIT_LOCK_PCT", 0.10, "Stop for the day after gaining (share)", "0.10 = lock in the day once up 10%. 0 = off.", "Discipline"),
+    ("DAILY_LOSS_PCT", 0.20, "Stop for the day after losing (share)", "", "Discipline"),
+    ("WEEKLY_LOSS_PCT", 0.30, "Stop for the week after losing (share)", "", "Discipline"),
+    ("MAX_DRAWDOWN_PCT", 0.25, "Stop after falling this far from the peak", "", "Discipline"),
+    ("KELLY_FRACTION", 0.15, "Kelly fraction (kelly sizing)", "", "Discipline"),
+    ("VOL_TARGET_BP", 0.6, "Target volatility (vol sizing, bp/s)", "At or below this BTC volatility, trades use full size.", "Discipline"),
+    ("PACE_BUDGET", True, "Spread the window budget over the window", "", "Discipline"),
+    ("LIVE_BANKROLL_USD", 50.0, "Live: most money the bot may use ($)", "", "Discipline"),
+    ("KILL_CONTRACTS_15S", 60, "Live: max contracts filled in 15 seconds", "Kalshi itself cancels every bot order if more fill this fast.", "Discipline"),
+
+    # ---- Market maker details
+    ("MAKER_EDGE", 0.02, "Maker: bid below fair by ($)", "", "Maker"),
+    ("MAKER_SIZE", 10, "Maker: most contracts per bid", "", "Maker"),
+    ("MAKER_MAX_INV", 20, "Maker: max one-sided contracts", "", "Maker"),
+    ("MAKER_SKEW", 0.04, "Maker: inventory skew ($)", "", "Maker"),
+    ("MAKER_START", 120, "Maker: start after (s)", "", "Maker"),
+    ("MAKER_STOP", 90, "Maker: stop before close (s)", "", "Maker"),
+    ("MAKER_MIN_REQUOTE_S", 2.0, "Maker: min seconds between requotes", "", "Maker"),
+    ("LAG_MIN_EDGE", 0.04, "Lag: min edge after fees ($)", "", "Maker"),
+    ("LAG_ENTRY_START", 120, "Lag: skip first (s)", "", "Maker"),
+    ("LAG_ENTRY_END", 840, "Lag: stop at (s into window)", "", "Maker"),
+    ("LATE_WINDOW", 60, "Final-minute model: last N seconds", "", "Maker"),
+    ("LATE_MIN_EDGE", 0.02, "Final-minute model: min edge ($)", "", "Maker"),
+    ("LATE_MAX_PRICE", 0.97, "Final-minute model: max price ($)", "", "Maker"),
+
+    # ---- Model
+    ("MODEL_WEIGHT", 0.2, "Trust in the bot's model vs Kalshi's price", "0 = copy Kalshi's price, 1 = trust the model fully.", "Model"),
+    ("VOL_MULT", 1.15, "Volatility cushion", "Above 1 assumes bigger swings than measured.", "Model"),
+    ("VOL_HALFLIFE_S", 900, "Volatility memory (s)", "", "Model"),
+    ("PAPER_QUEUE_FACTOR", 0.3, "Paper: share of at-price trades you'd get", "", "Model"),
+    ("RECORD", True, "Record data for backtests", "", "Model"),
+]
+DEFAULTS = {f[0]: f[1] for f in FIELDS}
+STALE_FEED_S = 5
+LOOP_SECONDS = 0.5
+
+
+def _coerce(name, value):
+    default = DEFAULTS[name]
+    if isinstance(default, bool):
+        return value if isinstance(value, bool) else str(value).lower() in ("1", "true", "yes", "on")
+    if isinstance(default, int) and not isinstance(default, bool):
+        return int(float(value))
+    if isinstance(default, float):
+        return float(value)
+    return str(value)
+
+
+def apply(values):
+    g = globals()
+    for k, v in values.items():
+        if k in DEFAULTS:
+            g[k] = _coerce(k, v)
+    if g["MODE"] not in ("paper", "demo", "live"):
+        g["MODE"] = "paper"
+    if g["SIZING_MODE"] not in ("fixed", "vol", "kelly"):
+        g["SIZING_MODE"] = "fixed"
+
+
+def current():
+    g = globals()
+    return {k: g[k] for k in DEFAULTS}
+
+
+def save():
+    with open(SETTINGS_FILE, "w") as f:
+        json.dump(current(), f, indent=2)
+
+
+def load():
+    apply(DEFAULTS)
+    if os.path.exists(SETTINGS_FILE):
+        try:
+            apply(json.load(open(SETTINGS_FILE)))
+        except Exception as e:
+            print(f"[config] settings.json unreadable, using defaults: {e}")
+
+
+def schema():
+    return [{"name": n, "default": d, "label": l, "help": h, "group": g,
+             "type": "bool" if isinstance(d, bool) else "number" if isinstance(d, (int, float)) else "text"}
+            for n, d, l, h, g in FIELDS]
+
+
+load()

@@ -1,0 +1,4 @@
+aiohttp>=3.9
+websockets>=12.0
+cryptography>=42
+pytest>=8.0

@@ -1,0 +1,178 @@
+"""Trade journal and performance stats. Every fill is written down with why it happened, how
+good the price was (markout), and, once the window settles, what it earned.
+
+Per-fill profit at settlement: (1 if its side won else 0) * contracts - cost (price + fee).
+Exit fills are credited back to the setup that opened the position, so each setup's numbers
+include how its exits went.
+"""
+import csv
+import math
+import os
+import time
+from collections import defaultdict
+
+import config
+
+MARKOUTS = (5, 30)
+
+
+def root(strategy):
+    """'exit-stop-loss:momentum' -> 'momentum'; 'momentum' -> 'momentum'."""
+    return strategy.split(":", 1)[1] if ":" in strategy else strategy
+
+
+class Journal:
+    def __init__(self, path=None, load_history=True):
+        self.path = path or config.JOURNAL_FILE
+        self.fills = []                  # dicts
+        self.windows = []                # settled rows from the exchange
+        self._pending = []               # fills waiting for markouts
+        if load_history:
+            self._load()
+
+    # ---------- recording ----------
+    def add_fill(self, f):
+        f = dict(f)
+        f.setdefault("time", time.time())
+        f["id"] = len(self.fills)
+        for h in MARKOUTS:
+            f[f"mo{h}"] = None
+        f["pnl"] = None
+        self.fills.append(f)
+        self._pending.append(f)
+
+    def update_markouts(self, now, ticker, books):
+        """Markout = how far the price moved in your favour h seconds after the fill (in ¢).
+        Positive means you bought well; consistently negative means faster traders are
+        filling you right before the price moves against you."""
+        keep = []
+        for f in self._pending:
+            if f["ticker"] != ticker:
+                if now - f["time"] < max(MARKOUTS) + 60:
+                    keep.append(f)
+                continue
+            b = books[f["side"]]
+            mid = (b.best_bid + b.best_ask) / 2 if b.best_bid is not None and b.best_ask is not None else None
+            for h in MARKOUTS:
+                if f[f"mo{h}"] is None and now - f["time"] >= h and mid is not None:
+                    f[f"mo{h}"] = round((mid - f["price"]) * 100, 2)
+            if any(f[f"mo{h}"] is None for h in MARKOUTS) and now - f["time"] < max(MARKOUTS) + 60:
+                keep.append(f)
+        self._pending = keep
+
+    def on_settle(self, row):
+        """row = the exchange's settled-window row (ticker, winner, pnl, ...)."""
+        self.windows.append(row)
+        for f in self.fills:
+            if f["ticker"] == row["ticker"] and f["pnl"] is None:
+                f["pnl"] = round((f["shares"] if f["side"] == row["winner"] else 0) - f["shares"] * f["price"] - f["fee"], 4)
+                self._write(f)
+
+    # ---------- persistence ----------
+    FIELDS = ["time", "ticker", "strategy", "side", "shares", "price", "fee", "taker", "reason", "mo5", "mo30", "pnl"]
+
+    def _write(self, f):
+        try:
+            new = not os.path.exists(self.path)
+            with open(self.path, "a", newline="") as fh:
+                w = csv.DictWriter(fh, fieldnames=self.FIELDS, extrasaction="ignore")
+                if new:
+                    w.writeheader()
+                w.writerow(f)
+        except OSError:
+            pass
+
+    def _load(self):
+        """Bring back settled history so stats survive restarts."""
+        try:
+            if os.path.exists(config.TRADE_LOG):
+                with open(config.TRADE_LOG) as fh:
+                    for r in csv.DictReader(fh):
+                        try:
+                            self.windows.append({"time": int(float(r["time"])), "ticker": r["ticker"], "winner": r["winner"],
+                                                 "pnl": float(r["pnl"]), "cost": float(r.get("cost") or 0), "historic": True})
+                        except (KeyError, ValueError):
+                            continue
+            if os.path.exists(self.path):
+                with open(self.path) as fh:
+                    for r in csv.DictReader(fh):
+                        try:
+                            f = {k: r[k] for k in self.FIELDS}
+                            for k in ("time", "shares", "price", "fee"):
+                                f[k] = float(f[k])
+                            for k in ("mo5", "mo30", "pnl"):
+                                f[k] = float(f[k]) if f[k] not in ("", None) else None
+                            f["taker"] = str(f["taker"]) == "True"
+                            f["historic"] = True
+                            self.fills.append(f)
+                        except (KeyError, ValueError):
+                            continue
+        except OSError:
+            pass
+
+    # ---------- stats ----------
+    def stats(self):
+        w = [x for x in self.windows if x.get("pnl") is not None]
+        pnls = [x["pnl"] for x in w]
+        wins = [p for p in pnls if p > 0]
+        losses = [p for p in pnls if p < 0]
+        eq, peak, dd = 0.0, 0.0, 0.0
+        for p in pnls:
+            eq += p
+            peak = max(peak, eq)
+            dd = min(dd, eq - peak)
+        streak, kind = 0, None
+        for p in reversed(pnls):
+            k = "win" if p > 0 else "loss" if p < 0 else None
+            if k is None:
+                continue
+            if kind is None:
+                kind = k
+            if k != kind:
+                break
+            streak += 1
+        n = len(pnls)
+        avg = sum(pnls) / n if n else 0.0
+        sd = math.sqrt(sum((p - avg) ** 2 for p in pnls) / (n - 1)) if n > 1 else 0.0
+        out = {
+            "windows": n, "wins": len(wins), "losses": len(losses),
+            "win_rate": len(wins) / n if n else None,
+            "total": round(sum(pnls), 2),
+            "avg_win": round(sum(wins) / len(wins), 2) if wins else None,
+            "avg_loss": round(sum(losses) / len(losses), 2) if losses else None,
+            "profit_factor": round(sum(wins) / -sum(losses), 2) if losses and wins else None,
+            "expectancy": round(avg, 3) if n else None,
+            "consistency": round(avg / sd, 2) if sd > 0 else None,     # per-window mean / stdev
+            "max_drawdown": round(dd, 2),
+            "best": round(max(pnls), 2) if pnls else None,
+            "worst": round(min(pnls), 2) if pnls else None,
+            "streak": f"{streak} {kind}{'s' if streak != 1 else ''}" if kind else "",
+        }
+        # by setup, from per-fill results
+        by = defaultdict(lambda: {"fills": 0, "contracts": 0.0, "pnl": 0.0, "open": 0, "mo5": [], "mo30": []})
+        for f in self.fills:
+            s = by[root(f["strategy"])]
+            s["fills"] += 1
+            s["contracts"] += f["shares"]
+            if f.get("pnl") is None:
+                s["open"] += 1
+            else:
+                s["pnl"] += f["pnl"]
+            for h in MARKOUTS:
+                if f.get(f"mo{h}") is not None and not f["strategy"].startswith("exit"):
+                    s[f"mo{h}"].append(f[f"mo{h}"])
+        out["by_strategy"] = [{"name": k, "fills": v["fills"], "contracts": round(v["contracts"], 2), "pnl": round(v["pnl"], 2),
+                               "open": v["open"],
+                               "mo5": round(sum(v["mo5"]) / len(v["mo5"]), 2) if v["mo5"] else None,
+                               "mo30": round(sum(v["mo30"]) / len(v["mo30"]), 2) if v["mo30"] else None}
+                              for k, v in sorted(by.items(), key=lambda kv: -kv[1]["contracts"])]
+        exits = defaultdict(int)
+        for f in self.fills:
+            if f["strategy"].startswith("exit-"):
+                exits[f["strategy"].split(":")[0][5:]] += 1
+        out["exits"] = dict(exits)
+        hours = [0.0] * 24
+        for x in w:
+            hours[time.localtime(x["time"] - 900).tm_hour] += x["pnl"]
+        out["by_hour"] = [round(h, 2) for h in hours]
+        return out

@@ -1,0 +1,11 @@
+settings.json
+keys/
+data/
+trades.csv
+backtest_trades.csv
+.venv/
+__pycache__/
+logs/
+journal.csv
+backup/
+.pytest_cache/

@@ -1,0 +1,393 @@
+"""Bot controller used by the dashboard. Market data runs from launch so the chart is live
+and the 60s pre-window average is ready; the Start button switches trading on and off."""
+import asyncio
+import collections
+import os
+import time
+
+import aiohttp
+
+import config
+from bot.discipline import Discipline
+from bot.engine import Engine
+from bot.exchange import KalshiExchange, PaperExchange
+from bot.journal import Journal
+from bot.feeds import CompositeFeed, seed_sigma
+from bot.kalshi import KalshiClient, friendly, is_ours
+from bot.model import PriceSampler
+from bot.recorder import Recorder
+from bot.risk import RiskManager
+
+
+class Bot:
+    def __init__(self):
+        self.events = collections.deque(maxlen=150)
+        self.feed = CompositeFeed()
+        self.sampler = PriceSampler(halflife_s=config.VOL_HALFLIFE_S)
+        self.rec = Recorder()
+        self.trading = False
+        self.status = "Starting up"
+        self.error = ""
+        self.ex = PaperExchange(self.event)
+        self.ex_mode = "paper"
+        self.risk = RiskManager(self.ex.balance, self.event)
+        self.rules = Discipline(self.event)
+        self.journal = Journal()
+        self.engine = Engine(self.ex, self.risk, self.sampler, self.feed, self.event,
+                             rules=self.rules, journal=self.journal)
+        self.books = None
+        self.books_ts = 0.0
+        self.path = collections.deque(maxlen=1200)       # (t, price, p_model, up_mid)
+        self.equity = collections.deque(maxlen=500)
+        self.start_balance = self.ex.balance
+        self.seen_trades = collections.deque(maxlen=3000)
+        self._seen = set()
+        self.session = None
+        self.data = None
+        self.fees = None
+        self.pending_settle = set()
+        self.official_checks = collections.deque(maxlen=20)   # (ticker, official, ours)
+
+    # ---------- events ----------
+    def event(self, kind, text, **data):
+        if kind == "fill" and data.get("shares", 1) < 0.5:
+            return                                  # tiny partial fills: counted, not logged
+        self.events.appendleft({"t": time.time(), "kind": kind, "text": text})
+        line = f"{time.strftime('%Y-%m-%d %H:%M:%S')} [{kind}] {text}"
+        print(line)
+        try:
+            os.makedirs(config.LOG_DIR, exist_ok=True)
+            with open(os.path.join(config.LOG_DIR, f"kalbot-{time.strftime('%Y-%m-%d')}.log"), "a") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
+
+    # ---------- lifecycle ----------
+    async def run(self):
+        self.session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8))
+        self.data = KalshiClient(self.session, "paper")
+        try:
+            self.sampler.seed_vol(await seed_sigma(self.session))
+        except Exception as e:
+            self.event("warn", f"Couldn't seed volatility ({e}); learning it live")
+        try:
+            self.fees = await self.data.fees()
+        except Exception as e:
+            self.event("warn", f"Couldn't read Kalshi fees ({e}); using 0.07")
+            from bot.fees import FeeSchedule
+            self.fees = FeeSchedule()
+        self.status = "Watching the market. Press Start to trade."
+        self.event("info", "Connected to market data")
+        await asyncio.gather(self.feed.run(), self._sample_loop(), self._market_loop(),
+                             self._book_loop(), self._trades_loop(), self._trade_loop())
+
+    async def start(self):
+        if self.trading:
+            return
+        self.error = ""
+        mode = config.MODE
+        try:
+            if mode != self.ex_mode:
+                await self.ex.cancel_market(self.engine.mkt) if self.engine.mkt else None
+                if mode == "paper":
+                    self.ex = PaperExchange(self.event)
+                else:
+                    if not config.KALSHI_KEY_ID:
+                        raise RuntimeError("Add your Kalshi API key in Settings first.")
+                    client = KalshiClient(self.session, mode, config.KALSHI_KEY_ID)
+                    ex = KalshiExchange(self.event, client, self._halt)
+                    await ex.start()
+                    self.ex = ex
+                self.data = KalshiClient(self.session, mode)   # demo has its own markets
+                self.ex_mode = mode
+                self.risk = RiskManager(self.ex.balance, self.event)
+                self.engine.ex, self.engine.risk = self.ex, self.risk
+                self.start_balance = self.ex.balance
+                self.engine.mkt = None                          # re-pick market on this exchange
+            elif self.ex.live:
+                await self.ex.start()
+        except FileNotFoundError:
+            self.error = "No private key saved. Add it in Settings."
+            return
+        except Exception as e:
+            self.error = friendly(e)
+            self.event("warn", f"Couldn't start: {self.error}")
+            return
+        self.risk.halted, self.risk.reason = False, ""
+        self.trading = True
+        self.status = {"paper": "Paper trading", "demo": "Trading on Kalshi demo",
+                       "live": "Trading with real money"}[mode]
+        self.event("start", f"Started ({mode})")
+
+    async def stop(self):
+        if not self.trading:
+            return
+        self.trading = False
+        await self.engine.pull_quotes()
+        n = await self.ex.cancel_all()
+        self.status = "Stopped. Open positions still settle normally."
+        extra = f" ({n} on Kalshi)" if self.ex.live else ""
+        self.event("stop", f"Stopped trading; resting bids canceled{extra}")
+
+    def _halt(self, reason):
+        """Called by the live exchange on a hard error (kill switch, blocked account...)."""
+        self.risk.halt(reason)
+        asyncio.ensure_future(self.stop())
+
+    async def panic(self):
+        """Stop and cancel every kalbot order on Kalshi, even if the bot thinks there are none."""
+        was = self.trading
+        await self.stop()
+        if self.ex.live and not was:
+            n = await self.ex.cancel_all()
+            self.event("stop", f"Canceled {n} bot order{'s' if n != 1 else ''} on Kalshi")
+
+    # ---------- live tools ----------
+    def _live_client(self, mode):
+        if not config.KALSHI_KEY_ID:
+            raise RuntimeError("Add your Kalshi API key first.")
+        return KalshiClient(self.session, mode, config.KALSHI_KEY_ID)
+
+    async def check_connection(self, mode):
+        """Read-only check: key works, clock OK, exchange open, where the money is."""
+        c = self._live_client(mode)
+        st = await c.exchange_status()
+        bal = await c.balance_info()
+        resting = await c.resting_orders()
+        pos = await c.positions()
+        crypto = bal["shards"].get(config.CRYPTO_SHARD) if bal["shards"] else bal["total"]
+        return {"ok": True, "mode": mode, "trading_active": st.get("trading_active"),
+                "cash_total": bal["total"], "cash_crypto": crypto, "shards": bal["shards"],
+                "open_orders": len(resting), "bot_orders": sum(1 for o in resting if is_ours(o)),
+                "positions": len(pos), "clock_skew": round(c.clock_skew, 1)}
+
+    async def test_order(self, mode):
+        """Place one post-only contract far from the market, read it back, cancel it."""
+        c = self._live_client(mode)
+        m = self.engine.mkt if (self.engine.mkt and self.data.base == c.base) else await c.current_market(self.fees)
+        if not m:
+            raise RuntimeError("No open window right now. Try again in a minute.")
+        books = await c.books(m.ticker)
+        up, down = books["up"], books["down"]
+        if (up.best_bid or 0) >= 0.05:
+            side, price = "up", 0.01
+        elif (down.best_bid or 0) >= 0.05:
+            side, price = "down", 0.01
+        else:
+            raise RuntimeError("The market is too close to 0 or 100 for a safe test order. Try next window.")
+        r = await c.place(m, side, price, 1, "good_till_canceled", post_only=True,
+                          expiration=int(time.time()) + 60)
+        rid = r["order_id"]
+        seen = await c.order(rid)
+        await c.cancel(rid, m.ticker)
+        after = await c.order(rid)
+        self.event("info", f"Test order placed and canceled on Kalshi {mode} ({side.title()} 1 at 1¢)")
+        return {"ok": True, "ticker": m.ticker, "side": side, "placed_status": seen.get("status"),
+                "final_status": after.get("status")}
+
+    async def move_funds(self, mode, dollars):
+        c = self._live_client(mode)
+        bal = await c.balance_info()
+        main = bal["shards"].get(0, 0.0)
+        if dollars <= 0 or dollars > main + 1e-9:
+            raise RuntimeError(f"You can move up to ${main:.2f} from your main balance.")
+        r = await c.transfer_to_shard(dollars, config.CRYPTO_SHARD, from_shard=0)
+        self.event("info", f"Moved ${dollars:.2f} to Kalshi's crypto shard")
+        return {"ok": True, "transfer_id": r.get("transfer_id")}
+
+    def reset_paper(self):
+        if self.trading or self.ex_mode != "paper":
+            return False
+        self.ex = PaperExchange(self.event)
+        self.risk = RiskManager(self.ex.balance, self.event)
+        self.engine.ex, self.engine.risk = self.ex, self.risk
+        self.start_balance = self.ex.balance
+        self.equity.clear()
+        self.event("info", f"Paper account reset to ${self.ex.balance:.2f}")
+        return True
+
+    # ---------- loops ----------
+    async def _sample_loop(self):
+        while True:
+            raw = self.feed.raw
+            if raw is not None:
+                self.sampler.add(raw)
+            await asyncio.sleep(1 - time.time() % 1)
+
+    async def _market_loop(self):
+        while True:
+            try:
+                m = self.engine.mkt
+                if m is None or time.time() >= m.close:
+                    new = await self.data.current_market(self.fees)
+                    if new and (m is None or new.ticker != m.ticker):
+                        old = m
+                        await self.engine.set_market(new)
+                        self.rec.market(new)
+                        self.path.clear()
+                        self.books = None
+                        if old:
+                            asyncio.create_task(self._settle(old))
+                elif m.strike is None and time.time() > m.open:
+                    fresh = await self.data.market(m.ticker)
+                    if fresh.get("floor_strike"):
+                        m.strike = float(fresh["floor_strike"])
+                        self.engine.strike_proxy = None
+            except Exception as e:
+                self.event("warn", f"Market lookup failed: {e}")
+            await asyncio.sleep(2)
+
+    async def _book_loop(self):
+        while True:
+            m = self.engine.mkt
+            if m:
+                try:
+                    self.books = await self.data.books(m.ticker)
+                    self.books_ts = time.time()
+                except Exception as e:
+                    self.event("warn", f"Order book fetch failed: {e}")
+                    await asyncio.sleep(2)
+            await asyncio.sleep(config.LOOP_SECONDS)
+
+    async def _trades_loop(self):
+        while True:
+            m = self.engine.mkt
+            if m:
+                try:
+                    trades = await self.data.trades_since(m.ticker, time.time() - 30)
+                    for t in reversed(trades):                 # oldest first
+                        tid = t.get("trade_id")
+                        if tid in self._seen:
+                            continue
+                        self._seen.add(tid)
+                        self.seen_trades.append(tid)
+                        if len(self._seen) > 2500:
+                            self._seen = set(self.seen_trades)
+                        self.rec.trade(t)
+                        if self.trading:
+                            self.ex.on_trade(t)
+                except Exception as e:
+                    self.event("warn", f"Trade fetch failed: {e}")
+            await asyncio.sleep(1)
+
+    async def _trade_loop(self):
+        last_tick = last_sync = 0
+        while True:
+            await asyncio.sleep(config.LOOP_SECONDS)
+            m, books, raw = self.engine.mkt, self.books, self.feed.raw
+            if not m or not books or raw is None:
+                continue
+            now = time.time()
+            ok = self.feed.fresh() and now - self.books_ts < 5
+            try:
+                if self.trading:
+                    await self.engine.step(now, raw, books, feed_ok=ok)
+                    if now - last_sync > (1 if self.ex.live else 2):
+                        await self.ex.sync()
+                        last_sync = now
+                else:
+                    self.engine.estimate(now, raw, books) if now < m.close else None
+            except Exception as e:
+                self.event("warn", f"Engine error: {e}")
+            if now - last_tick >= 1:
+                last_tick = now
+                self.rec.tick(raw, books)
+                up = books["up"]
+                mid = (up.best_bid + up.best_ask) / 2 if up.best_bid and up.best_ask else None
+                self.path.append((round(now, 1), round(self.feed.price, 2), self.engine.p_up, mid))
+                if not self.equity or now - self.equity[-1][0] > 30:
+                    self.equity.append((now, round(self._equity_now(), 2)))
+
+    async def _settle(self, mkt):
+        await asyncio.sleep(max(0, mkt.close - time.time()) + 5)
+        for _ in range(120):
+            try:
+                winner, official = await self.data.result(mkt.ticker)
+            except Exception:
+                winner = None
+            if winner:
+                self.rec.resolve(mkt.ticker, winner, official)
+                pnl = await self.ex.settle(mkt, winner, official)
+                off = f" at ${official:,.2f}" if official else ""
+                if pnl is None:
+                    self.event("settle", f"{mkt.ticker} settled {winner.title()}{off}. No position.")
+                else:
+                    self.risk.record(pnl, self.ex.balance)
+                    self.rules.record_window(pnl, self.risk.account)
+                    if self.ex.settled:
+                        self.journal.on_settle(self.ex.settled[-1])
+                    self.event("settle", f"{mkt.ticker} settled {winner.title()}: "
+                                         f"{'+' if pnl >= 0 else '-'}${abs(pnl):.2f}{off}")
+                return
+            await asyncio.sleep(15)
+        self.event("warn", f"{mkt.ticker} not settled after 30 min")
+
+    # ---------- dashboard state ----------
+    def _equity_now(self):
+        marks = 0.0
+        for p in self.ex.positions.values():
+            marks += sum(p.cost.values())                 # value open positions at cost
+        return self.ex.balance + marks
+
+    def _status_text(self):
+        if self.trading and not self.feed.calibrated:
+            nxt = (int(time.time()) // 900 + 1) * 900
+            return (f"Calibrating against Kalshi's index. Trading starts with the "
+                    f"{time.strftime('%I:%M %p', time.localtime(nxt)).lstrip('0')} window")
+        return self.status
+
+    def state(self):
+        m, b = self.engine.mkt, self.books
+        now = time.time()
+        rows = list(self.ex.settled)[-30:]
+        pnl_total = sum(r["pnl"] for r in rows)
+        traded = [r for r in self.ex.settled]
+        win = None
+        if m:
+            pos = self.ex.positions.get(m.ticker)
+            quotes = [{"side": o["side"], "price": o["price"], "size": o["left"]}
+                      for o in self.ex.orders.values() if o["mkt"].ticker == m.ticker]
+            win = {
+                "ticker": m.ticker, "open": m.open, "close": m.close, "strike": m.strike,
+                "p_up": self.engine.p_up, "p_model": self.engine.p_model,
+                "up": _bbo(b["up"]) if b else None, "down": _bbo(b["down"]) if b else None,
+                "pos": {"up": pos.shares["up"], "down": pos.shares["down"],
+                        "cost": round(sum(pos.cost.values()), 2), "fees": round(pos.fees, 3)} if pos else None,
+                "quotes": quotes,
+                "path": list(self.path),
+                "signal": self.engine.last_signal,
+                "book": b["up"].top(6) if b else None,
+            }
+        try:
+            rules = self.rules.status(now, self.risk.account, self.sampler.sigma(), m.ticker if m else None, self.risk)
+        except Exception:
+            rules = []
+        return {
+            "now": now, "trading": self.trading, "mode": self.ex_mode if self.trading else config.MODE,
+            "status": self.risk.reason or self._status_text(), "halted": self.risk.halted, "error": self.error,
+            "price": self.feed.price, "basis": round(self.feed.basis, 2),
+            "sources": {k: {"price": s.price, "fresh": s.fresh()} for k, s in self.feed.sources.items()},
+            "sigma": self.sampler.sigma(),
+            "calibrated": self.feed.calibrated,
+            "next_window": (int(now) // 900 + 1) * 900,
+            "limits": {"window": round(self.risk.per_window_usd(), 2), "daily": round(self.risk.daily_loss_usd(), 2),
+                       "trade": round(self.risk.per_trade_usd(), 2), "trade_pct": config.RISK_PER_TRADE_PCT,
+                       "max_inv": config.MAKER_MAX_INV, "sizing": config.SIZING_MODE},
+            "window": win,
+            "account": {"balance": round(self.ex.balance, 2), "equity": round(self._equity_now(), 2),
+                        "start": self.start_balance, "today": round(self.risk.day_pnl, 2),
+                        "windows": len(traded), "wins": sum(1 for r in traded if r["pnl"] > 0),
+                        "pnl": round(sum(r["pnl"] for r in traded), 2), "live": self.ex.live},
+            "settled": list(reversed(rows)),
+            "checks": [{"ticker": t, "official": o, "ours": round(e, 2)} for t, o, e in self.official_checks],
+            "equity": list(self.equity),
+            "events": list(self.events)[:60],
+            "live": self.ex.live_status(),
+            "rules": rules,
+            "entry_note": self.engine.entry_note if self.trading else "press Start to trade",
+            "perf": self.journal.stats(),
+        }
+
+
+def _bbo(book):
+    return {"bid": book.best_bid, "ask": book.best_ask}

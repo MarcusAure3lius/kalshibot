@@ -1,0 +1,215 @@
+# kalbot
+
+A trading bot for Kalshi's 15-minute "BTC price up in next 15 mins?" markets, with a
+dashboard you run on your own computer.
+
+## Start it
+
+1. Install Python from python.org (on Windows, tick **Add python.exe to PATH**).
+2. Double-click **start.bat** (Windows) or **start.command** (Mac).
+   The first run takes about a minute to set up. After that it opens the dashboard
+   in your browser at http://localhost:8765.
+3. Press **Start**.
+
+It starts in **Paper** mode: fake money, real Kalshi prices. Start it at least a minute
+before a window opens (on the hour, :15, :30 or :45). It needs to watch one window open
+to calibrate its price feeds against Kalshi's index, so it trades from the next window on.
+
+Closing the black start window shuts the bot down.
+
+## The dashboard
+
+A trading-terminal layout, every panel driven by live data:
+
+- **Header**: mode, BTC, target, distance from target, the bot's chance of Up, a countdown,
+  and UTC time. START/STOP, SETTINGS and (in Demo/Live) CANCEL ALL.
+- **Ticker tape**: each exchange's price, the gap to Kalshi's index, volatility, Kalshi's
+  Up bid/ask and spread, the bot's estimate, open bids, and your limits.
+- **Wallet**: profit since start, balance, today's result, the daily stop, windows won, and the per-trade cap.
+- **BTC vs target**: price over the window, with the gap to the target shaded and the
+  settlement minute marked. Hover for details.
+- **Edge**: the bot's chance of Up next to Kalshi's bid/ask, the gap between them, and both over time.
+- **Window radar**: the 15-minute window as a circle. Angle is time; the amber ring is the
+  target; points outside the ring are above it (green) and inside are below (red). The
+  shaded wedge is the settlement minute, and cyan marks are your resting bids.
+- **Blotter**: every fill, signal, settlement and warning, filterable.
+- **Inventory // book**: payoff if Up or Down wins, paired vs one-sided contracts, window
+  budget, resting bids, and Kalshi's order book with your bids marked.
+- **Volatility**: this window's second-by-second moves against the bell curve the bot expects.
+- **P&L per window**: one bar per settled window, plus the running total.
+- **Session map**: all 96 of today's windows, green for profit and red for loss.
+- **Rules**: every discipline rule with a green or red light (schedule, loss streak, daily
+  and weekly result, trade counts, volatility), plus a line saying what the bot is waiting for.
+- **Performance**: win rate, profit factor, average win and loss, result per window, max
+  drawdown, streak, profit by hour of day, and a table by setup with markouts (how far the
+  price moved your way 5 and 30 seconds after each entry). Kept between restarts.
+- **System**: calibration, the gap to Kalshi's index, feed status, and (live) Kalshi cash,
+  sync time, API errors and clock offset.
+- **Status bar**: what the bot is doing and its setup steps (watch, calibrate, trade).
+- A notification pops up when each window settles (turn on the chime in Settings > Account).
+
+## Money safety
+
+kalbot **cannot deposit from or withdraw to your bank or card**. It has no code for it, and every
+request it sends to Kalshi is checked against a short allowed list in `bot/kalshi.py` first.
+Anything with "deposit", "withdraw", "bank", "card", "ach", "wire", "payment", "payout",
+"funding" or "linked" in it, or anything not on the list, is refused before it leaves your
+computer. The only money it moves is between your two Kalshi balances, and only when you press
+MOVE FUNDS.
+
+Click **SAFETY** at the top of the dashboard to see this page live: a check that runs the
+forbidden requests against the guard, the full allowed list, the limits in force, and every
+request the bot has made to your account.
+
+## Modes
+
+| Mode | Money | Needs |
+|---|---|---|
+| Paper | Simulated, on live Kalshi prices and trades | Nothing |
+| Demo | Kalshi's practice exchange (fake money, real order handling) | A key from demo.kalshi.co |
+| Live | Real money | A key from kalshi.com: Account, then API keys |
+
+Add your key ID and paste the private key in **Settings**. It's saved only in the
+`keys` folder on your computer.
+
+## Does it make money?
+
+Not reliably, as far as the data shows. I tested 672 real Kalshi windows and four weeks of
+hourly markets; the scripts are in `research/`. Kalshi's prices were well calibrated and
+no setup beat them consistently. This bot is built around discipline instead: it only
+trades its setups at set times, sizes every trade the same way, cuts losers and banks
+winners by rule, and stops when its limits say stop. Run it in Paper first and judge it
+by the Performance panel, not by a few windows.
+
+## Going live: checklist
+
+1. **Make an API key** on kalshi.com: Account, then API keys. Save the private key file
+   somewhere safe. Kalshi shows it only once.
+2. In kalbot, open **Settings > Account**, paste the key ID and the private key, and press
+   **Save key**.
+3. Pick **Demo** first (demo.kalshi.co has its own keys and fake money). Press **Check
+   connection**, then **Place a test order**, then **Start**. Let it trade a few windows.
+4. Switch to **Live**. Press **Check connection**. Bots can only spend Kalshi's **crypto
+   balance**, which is separate from your main balance. Use **Move funds** to put in only
+   what you're willing to lose.
+5. Set **Risk > Live: most money the bot may use** to that amount or less.
+6. Press **Place a test order** (one contract bid at 1¢, canceled right away), then **Start**.
+
+Watch the first few windows. The strip under the header shows Kalshi's real cash, open
+bids, time since the last sync, and API errors. **Cancel all bot orders** stops trading and
+pulls every bot order off Kalshi.
+
+## Live safety features
+
+- **Kalshi's records are the source of truth.** Every fill is read back from your Kalshi fill
+  history and counted once, at its real price and fee.
+- **Bids expire on their own** after 2 minutes, and before the window closes, so a frozen,
+  crashed or closed bot can't leave orders sitting on Kalshi.
+- **Kalshi-side kill switch.** All bot orders join a Kalshi order group. If more than
+  "max contracts filled in 15 seconds" fill that fast, Kalshi cancels them all and the bot stops.
+- **Leftover orders are cleaned up.** Every bot order is tagged `kalbot-`. On start and stop the
+  bot cancels any it finds, including ones left by a crash. Orders you place by hand are untouched.
+- **No duplicate orders.** If Kalshi times out on a new order, the bot looks it up instead of
+  resending.
+- **Rate limits.** Requests are paced to your API tier, and the bot backs off if Kalshi says slow down.
+- **Hard stops.** A rejected key, a blocked account or a tripped kill switch stops trading and
+  cancels everything. Running short on cash pauses new orders for a minute.
+- **Bankroll cap.** The bot never sizes off more than your "most money the bot may use", even
+  if your account holds more.
+- **Audit log.** Everything the bot does is written to `logs/kalbot-DATE.log`.
+
+Don't trade the same 15-minute market by hand while the bot is running: Kalshi nets positions
+per market, so the bot's numbers would be off.
+
+## How it trades
+
+Kalshi settles each window on the **average of 60 one-second CF Benchmarks BRTI prices**
+before the close, compared to the same average before the open (the "target").
+
+Every half second the bot runs the same checklist, in this order:
+
+1. **Exits first.** Open positions are checked even when new entries are paused.
+   Closing early on Kalshi means buying the other side (1 Up + 1 Down always pays $1), so
+   the result is locked in whatever BTC does next.
+   - Take profit at +10¢ per contract, stop loss at −12¢, trailing stop 6¢ from the best.
+   - Time stop: a momentum trade still not in profit after 4 minutes is closed.
+   - No exits in the last 45 seconds; the bot lets those settle.
+   - Late-favorite positions are held to settlement unless you turn their exits on.
+2. **Setups.** Two are on by default, each with its own time slot and price band:
+   - **Momentum** (minutes 3 to 11): BTC is clearly on one side of the target (about one
+     standard deviation of the remaining move) and that side costs 55-80¢. The signal
+     has to hold for 20 seconds before it buys, so one tick doesn't trigger it.
+   - **Late favorite** (last 3 minutes, not the final 20 seconds): a side priced 80-94¢
+     that the model agrees with strongly.
+   - Both also check BTC's last 60 seconds: momentum needs the move to agree with it and
+     skips sudden spikes; late favorite stands aside if the lead is shrinking fast.
+     Momentum also needs the price to be worth it after the fee.
+   - Off by default: maker quoting, lag and final-minute lock-in.
+3. **Rules gate.** Any "no" means no trade, and the reason goes in the blotter as SKIP:
+   - Trading hours, days and blackout times (default blackout 8:28-8:36 for US data releases).
+   - Each setup buys once per window (no adding to the same bet), at most 2 entries per
+     window and 30 per day.
+   - After 3 losing windows in a row, a 30-minute pause.
+   - Daily stop at −20%, daily profit lock at +10%, weekly stop at −30%, drawdown stop at −25%.
+   - Volatility must be in a normal range; the spread at most 3¢; enough contracts at the ask.
+   - **Paper nonstop** (on by default, Paper only): the daily, weekly and drawdown stops, the
+     profit lock, the losing-streak pause and the daily trade cap are off, and up to 4 trades
+     can be open per window. It keeps going until you press STOP or the paper money runs out.
+     Demo and Live always use every rule.
+4. **Size.** Fixed (5% of the account), volatility-scaled (smaller when BTC is wild) or
+   fractional Kelly, never above 5% per trade or 15% per window. Every order has a price
+   limit 1¢ above the ask, so it never chases.
+5. **Journal.** Every fill is written to `journal.csv` with its reason, markouts and result.
+
+Safety features:
+- Price is the median of Coinbase, Kraken and Bitstamp. Every window it measures the gap
+  to Kalshi's real index using the published target and corrects for it.
+- All limits are percentages of the account, re-measured at each window, so they shrink
+  after losses.
+- Presets in Settings: Careful, Balanced (default) and Bold. Every rule is also adjustable
+  in the Schedule, Entries, Filters, Exits and Discipline tabs.
+
+## Files
+
+```
+start.bat / start.command   one-click launch
+app.py                      dashboard server
+web/index.html              the dashboard
+bot/engine.py               the checklist: exits, setups, rules gate, sizing, orders
+bot/discipline.py           schedule, blackouts, trade caps, loss-streak pause, weekly stop, filters
+bot/exits.py                take profit, stop loss, trailing stop
+bot/journal.py              per-fill journal, markouts, performance stats
+bot/model.py                probability model for 60-second-average settlement
+bot/strategies.py           momentum, late favorite, maker, lag, sizing modes
+bot/kalshi.py               Kalshi API v2 (markets, book, V2 orders, signing, rate limits)
+bot/feeds.py                Coinbase/Kraken/Bitstamp median + BRTI calibration
+bot/exchange.py             paper fills and real Kalshi orders
+bot/risk.py                 daily stop, profit lock, drawdown stop, per-trade and window caps
+backtest.py                 replay recorded data with different settings
+tests/                      python -m pytest -q  (includes live trading against a simulated Kalshi)
+trades.csv                  one row per settled window
+journal.csv                 one row per fill, with its reason, markouts and result
+data/                       recorded market data for backtests
+```
+
+## Testing settings
+
+The bot records everything it sees into `data/`. To see how different settings would
+have done on that data:
+
+```
+.venv\Scripts\activate        (Mac: source .venv/bin/activate)
+python backtest.py
+```
+
+## Things to know
+
+- Paper fills for taker orders use the real Kalshi book at that moment, so they're close to
+  live, but a live order can still miss if the book moves first.
+- Paper maker fills (if you turn the maker on) are an estimate: a bid fills when Kalshi prints a trade below it,
+  plus a share of trades printed exactly at it ("Paper: share of at-price trades").
+  Real queue position can be worse, so expect live results to trail paper.
+- The book is checked every half second over Kalshi's public API. Professional market
+  makers react in milliseconds, so you'll get picked off sometimes. Keep the maker edge
+  wide and watch "If Up wins / If Down wins" for one-sided buildup.
+- Run Demo before Live to confirm orders, cancels and fills work with your key.

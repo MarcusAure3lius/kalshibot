@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kalbot safety</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#04070C; --panel:#080D15; --panel2:#0B121C; --line:#17212F; --line2:#101824;
+  --text:#D6DFEC; --muted:#6C7B92; --faint:#3B475A;
+  --up:#14E58E; --up2:#14E58E26; --down:#FF4D61; --down2:#FF4D6126; --amber:#FFB224; --cyan:#33C6FF;
+  --mono:"JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:12px;line-height:1.5;-webkit-font-smoothing:antialiased}
+body{background-image:radial-gradient(circle at 50% -20%, #0C1A2B 0%, transparent 55%)}
+a{color:inherit}
+:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
+.pos{color:var(--up)} .neg{color:var(--down)} .amb{color:var(--amber)} .mut{color:var(--muted)}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);background:#060A11E6;position:sticky;top:0;z-index:2}
+.logo{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;background:linear-gradient(135deg,var(--up),var(--cyan));color:#02140C;font-weight:800}
+header b{letter-spacing:.04em} header small{display:block;color:var(--muted);font-size:10px;letter-spacing:.06em}
+.back{margin-left:auto;font-size:11px;font-weight:800;letter-spacing:.08em;padding:8px 12px;border-radius:4px;border:1px solid var(--line);color:var(--muted);text-decoration:none}
+.back:hover{color:var(--text);border-color:var(--muted)}
+main{max-width:1180px;margin:0 auto;padding:14px 16px 40px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:10px}
+.p{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-width:0}
+.ph{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line2);font-size:10px;letter-spacing:.12em;color:var(--muted);font-weight:700}
+.ph i{width:6px;height:6px;border-radius:1px;background:var(--up);box-shadow:0 0 6px var(--up)}
+.ph .r{margin-left:auto;font-weight:500;letter-spacing:.04em}
+.pb{padding:12px}
+.hero{grid-column:1/-1;padding:22px 22px 18px;border-color:#14E58E55;background:linear-gradient(180deg,#0A1A14,var(--panel))}
+.hero h1{margin:0 0 6px;font-size:22px;line-height:1.25;letter-spacing:-.01em}
+.hero p{margin:0;color:var(--muted);max-width:72ch}
+.never{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin-top:16px}
+.never div{border:1px solid var(--line);border-radius:4px;padding:10px;background:#05110C}
+.never b{display:block;color:var(--up);font-size:13px}
+.never span{color:var(--muted);font-size:11px}
+.c6{grid-column:span 6} .c12{grid-column:1/-1}
+table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums}
+th{text-align:left;color:var(--muted);font-weight:600;font-size:9.5px;letter-spacing:.1em;padding:5px 8px;border-bottom:1px solid var(--line)}
+td{padding:5px 8px;border-bottom:1px solid var(--line2);vertical-align:top}
+.m{font-weight:800;font-size:10px;letter-spacing:.06em}
+.chip{font-size:9.5px;font-weight:800;letter-spacing:.08em;padding:1px 6px;border-radius:2px}
+.chip.ok{color:var(--up);background:var(--up2)} .chip.no{color:var(--down);background:var(--down2)}
+dl{display:grid;grid-template-columns:1fr auto;gap:5px 12px;margin:0}
+dt{color:var(--muted)} dd{margin:0;text-align:right;font-weight:600}
+ul.do{margin:0;padding-left:18px;color:var(--muted)} ul.do li{margin:4px 0} ul.do b{color:var(--text)}
+.scroll{max-height:320px;overflow:auto}
+@media (max-width:860px){.c6{grid-column:1/-1}.never{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">K</div><div><b>KALBOT</b><small>MONEY SAFETY</small></div>
+  <a class="back" href="/">BACK TO DASHBOARD</a>
+</header>
+<main>
+  <section class="p hero">
+    <h1>kalbot cannot take money from your bank or card.</h1>
+    <p>It has no code for deposits, withdrawals, bank accounts or cards, and every request it sends to Kalshi
+      is checked against a short allowed list first. Anything else is refused before it leaves your computer.
+      Kalshi's trading API doesn't offer deposits or withdrawals anyway: those only happen when you do them yourself on kalshi.com.</p>
+    <div class="never">
+      <div><b>No deposits</b><span>Can't pull money from your bank</span></div>
+      <div><b>No withdrawals</b><span>Can't send money out of Kalshi</span></div>
+      <div><b>No bank or card access</b><span>Never sees or uses them</span></div>
+      <div><b>Capped spending</b><span>Only the crypto balance, up to your bankroll</span></div>
+    </div>
+  </section>
+
+  <section class="p c6">
+    <div class="ph"><i></i>LIVE CHECK // FORBIDDEN REQUESTS<span class="r" id="testTxt">–</span></div>
+    <div class="pb"><table><thead><tr><th>REQUEST</th><th>RESULT</th><th>WHY</th></tr></thead><tbody id="test"></tbody></table>
+      <p class="mut" style="margin:10px 0 0">These run against the real guard every time this page loads.
+        Any request containing <span id="words"></span> is refused.</p></div>
+  </section>
+
+  <section class="p c6">
+    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>SPENDING LIMITS IN FORCE<span class="r" id="modeTxt">–</span></div>
+    <div class="pb"><dl id="limits"></dl></div>
+  </section>
+
+  <section class="p c12">
+    <div class="ph"><i style="background:var(--cyan);box-shadow:0 0 6px var(--cyan)"></i>EVERYTHING KALBOT IS ALLOWED TO ASK KALSHI<span class="r" id="allowTxt"></span></div>
+    <div class="pb" style="overflow-x:auto"><table><thead><tr><th>TYPE</th><th>ADDRESS</th><th>WHAT IT'S FOR</th></tr></thead><tbody id="allowed"></tbody></table></div>
+  </section>
+
+  <section class="p c6">
+    <div class="ph"><i></i>RECENT ACCOUNT REQUESTS<span class="r" id="callsTxt">–</span></div>
+    <div class="pb scroll"><table><thead><tr><th>TIME</th><th>MODE</th><th>REQUEST</th><th>RESULT</th></tr></thead><tbody id="calls"></tbody></table></div>
+  </section>
+
+  <section class="p c6">
+    <div class="ph"><i style="background:var(--down);box-shadow:0 0 6px var(--down)"></i>WHAT YOU CONTROL</div>
+    <div class="pb"><ul class="do">
+      <li><b>STOP</b> on the dashboard stops new trades right away.</li>
+      <li><b>CANCEL ALL</b> stops the bot and cancels every order it has on Kalshi.</li>
+      <li>The bot only spends Kalshi's <b>crypto balance</b>, and in Live never more than the <b>Live bankroll</b> in Settings. Money only gets there when you press MOVE FUNDS.</li>
+      <li>To cut the bot off completely, delete the API key on kalshi.com (Account &amp; security, API keys). Nothing can trade after that.</li>
+      <li>Paper mode never sends orders to Kalshi at all.</li>
+    </ul></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const pct = v => (v * 100).toFixed(0) + "%";
+const money = v => v == null ? "–" : "$" + Number(v).toFixed(2);
+const hms = t => new Date(t * 1000).toLocaleTimeString();
+async function load(){
+  let d; try { d = await fetch("/api/safety").then(r => r.json()); } catch { return; }
+  const allBlocked = d.self_test.every(x => x.blocked);
+  $("testTxt").innerHTML = allBlocked ? `<span class="pos">ALL BLOCKED</span>` : `<span class="neg">CHECK FAILED</span>`;
+  $("test").innerHTML = d.self_test.map(x => `<tr><td><span class="m">${x.method}</span> ${esc(x.path)}</td><td><span class="chip ${x.blocked ? "ok" : "no"}">${x.blocked ? "BLOCKED" : "ALLOWED"}</span></td><td class="mut">${esc(x.reason)}</td></tr>`).join("");
+  $("words").textContent = d.never_words.map(w => `"${w}"`).join(", ");
+  $("allowTxt").textContent = `${d.allowed.length} REQUEST TYPES`;
+  $("allowed").innerHTML = d.allowed.map(x => `<tr><td class="m">${x.method}</td><td>${esc(x.path.replace(/\[[^\]]*\]\+/g, "{id}"))}</td><td class="mut">${esc(x.purpose)}</td></tr>`).join("");
+  const L = d.limits, U = d.limits_usd, mode = (d.mode || "paper").toUpperCase();
+  $("modeTxt").innerHTML = `<span class="${mode === "LIVE" ? "neg" : mode === "DEMO" ? "amb" : "pos"}">${mode}${d.trading ? " // RUNNING" : ""}</span>`;
+  const rows = [["Per trade", `${pct(L.trade_pct)} (${money(U.trade)})`], ["Per 15-min window", `${pct(L.window_pct)} (${money(U.window)})`]];
+  if (mode === "PAPER" && L.paper_nonstop) rows.push(["Daily / weekly / drawdown stops", "off in paper nonstop"], ["Paper stops when", "you press Stop or the money runs out"]);
+  else rows.push(["Daily stop", `−${pct(L.daily_pct)} (${money(U.daily)})`], ["Weekly stop", `−${pct(L.weekly_pct)}`], ["Drawdown stop", `−${pct(L.drawdown_pct)} from peak`]);
+  rows.push(["Live bankroll cap", money(L.bankroll)], ["Emergency stop", `more than ${L.kill_contracts} contracts in 15s`], ["Blocked requests so far", d.blocked ? `<span class="neg">${d.blocked}</span>` : "0"]);
+  if (d.last_blocked) rows.push(["Last blocked", esc(d.last_blocked)]);
+  $("limits").innerHTML = rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  $("callsTxt").textContent = d.calls.length ? `LAST ${d.calls.length}` : "NONE YET";
+  $("calls").innerHTML = d.calls.length ? d.calls.map(c => `<tr><td>${hms(c.t)}</td><td>${esc(c.mode)}</td><td><span class="m">${c.method}</span> ${esc(c.path)}</td><td class="${c.status === "BLOCKED" || c.status >= 400 ? "neg" : "pos"}">${esc(c.status)}</td></tr>`).join("")
+    : `<tr><td colspan="4" class="mut">No requests to your Kalshi account yet. Paper mode only reads public prices, which don't touch your account.</td></tr>`;
+}
+load(); setInterval(load, 3000);
+</script>
+</body>
+</html>

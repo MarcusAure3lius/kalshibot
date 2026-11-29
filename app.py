@@ -1,0 +1,259 @@
+"""kalbot: launch the dashboard.  python app.py  (the start scripts do this for you)"""
+import asyncio
+import json
+import os
+import sys
+import time
+import webbrowser
+
+from aiohttp import web
+
+import config
+from bot.runner import Bot
+import updater
+
+WEB = os.path.join(config.ROOT, "web")
+bot = Bot()
+
+
+async def index(_):
+    return web.FileResponse(os.path.join(WEB, "index.html"),
+                            headers={"Cache-Control": "no-store"})   # always show the newest dashboard
+
+
+UPDATE = {"current": updater.version(), "latest": None, "available": False, "source": "", "error": "", "checked": 0}
+
+
+def full_state():
+    s = bot.state()
+    s["version"] = updater.version()
+    s["update"] = UPDATE
+    return s
+
+
+async def update_check(_=None):
+    info = await asyncio.to_thread(updater.check)
+    UPDATE.update(info, checked=time.time())
+    return web.json_response(UPDATE) if _ is not None else None
+
+
+async def update_apply(_):
+    if bot.trading:
+        return web.json_response({"ok": False, "error": "Press STOP first. Updates never install while the bot is trading."})
+    ok, msg = await asyncio.to_thread(updater.apply)
+    if not ok:
+        return web.json_response({"ok": False, "error": msg})
+    changed = "->" in msg
+    if changed:
+        print(f"\n  {msg} Restarting with the new version...\n")
+        asyncio.get_event_loop().call_later(1.0, os._exit, 3)    # start.bat restarts on exit code 3
+    return web.json_response({"ok": True, "message": msg, "restarting": changed})
+
+
+async def _update_loop():
+    while True:
+        try:
+            await update_check()
+        except Exception:
+            pass
+        await asyncio.sleep(1800)
+
+
+async def safety_page(_):
+    return web.FileResponse(os.path.join(WEB, "safety.html"), headers={"Cache-Control": "no-store"})
+
+
+async def safety(_):
+    from bot import kalshi
+    probes = [("POST", "/portfolio/deposits"), ("POST", "/portfolio/withdrawals"), ("GET", "/bank_accounts"),
+              ("POST", "/payments/ach"), ("POST", "/portfolio/cards/charge"), ("DELETE", "/portfolio/positions")]
+    s = bot.state()
+    return web.json_response({
+        "allowed": [{"method": m, "path": p, "purpose": why} for m, p, why in kalshi.ALLOWED],
+        "never_words": list(kalshi.NEVER),
+        "self_test": [{"method": m, "path": p, "blocked": not kalshi.request_allowed(m, p)[0],
+                       "reason": kalshi.request_allowed(m, p)[1]} for m, p in probes],
+        "blocked": kalshi.SAFETY["blocked"], "last_blocked": kalshi.SAFETY["last_blocked"],
+        "calls": list(kalshi.SAFETY["calls"]),
+        "mode": s["mode"], "trading": s["trading"],
+        "limits": {"trade_pct": config.RISK_PER_TRADE_PCT, "window_pct": config.MAX_WINDOW_PCT,
+                   "daily_pct": config.DAILY_LOSS_PCT, "weekly_pct": config.WEEKLY_LOSS_PCT,
+                   "drawdown_pct": config.MAX_DRAWDOWN_PCT, "bankroll": config.LIVE_BANKROLL_USD,
+                   "kill_contracts": config.KILL_CONTRACTS_15S, "paper_nonstop": config.PAPER_NONSTOP},
+        "account": s["account"], "limits_usd": s["limits"],
+    }, dumps=lambda o: json.dumps(o, default=str))
+
+
+async def state(_):
+    return web.json_response(full_state())
+
+
+async def ws_handler(request):
+    ws = web.WebSocketResponse(heartbeat=20)
+    await ws.prepare(request)
+    try:
+        while not ws.closed:
+            await ws.send_str(json.dumps(full_state()))
+            await asyncio.sleep(0.5)
+    except (ConnectionResetError, RuntimeError):
+        pass
+    return ws
+
+
+async def start(_):
+    await bot.start()
+    return web.json_response({"ok": bot.trading, "error": bot.error})
+
+
+async def stop(_):
+    await bot.stop()
+    return web.json_response({"ok": True})
+
+
+async def get_settings(_):
+    return web.json_response({"values": config.current(), "schema": config.schema(),
+                              "has_key": os.path.exists(config.KEY_FILE)})
+
+
+async def post_settings(request):
+    values = await request.json()
+    if bot.trading and values.get("MODE", config.MODE) != config.MODE:
+        return web.json_response({"ok": False, "error": "Stop the bot before changing mode."}, status=400)
+    try:
+        config.apply(values)
+        config.save()
+    except (ValueError, TypeError) as e:
+        return web.json_response({"ok": False, "error": f"Invalid value: {e}"}, status=400)
+    bot.event("info", "Settings saved")
+    return web.json_response({"ok": True, "values": config.current()})
+
+
+def normalize_pem(text):
+    """Kalshi's copy button and some editors flatten the key onto one line or add stray
+    spaces. Rebuild a standard PEM from whatever was pasted."""
+    import re
+    m = re.search(r"-----BEGIN ([A-Z ]+)-----(.*?)-----END \1-----", text, re.S)
+    if not m:
+        return text.strip()
+    label, body = m.group(1), re.sub(r"\s+", "", m.group(2))
+    lines = [body[i:i + 64] for i in range(0, len(body), 64)]
+    return f"-----BEGIN {label}-----\n" + "\n".join(lines) + f"\n-----END {label}-----"
+
+
+async def post_keys(request):
+    body = await request.json()
+    key_id = (body.get("key_id") or "").strip()
+    pem = (body.get("pem") or "").strip()
+    if not key_id:
+        return web.json_response({"ok": False, "error": "Enter your API key ID."}, status=400)
+    if pem:
+        pem = normalize_pem(pem)
+        try:
+            from cryptography.hazmat.primitives import serialization
+            serialization.load_pem_private_key(pem.encode(), password=None)
+        except Exception:
+            return web.json_response({"ok": False, "error": "That private key couldn't be read. "
+                                      "Paste the whole file, including the BEGIN and END lines."}, status=400)
+        os.makedirs(os.path.dirname(config.KEY_FILE), exist_ok=True)
+        with open(config.KEY_FILE, "w") as f:
+            f.write(pem + "\n")
+        try:
+            os.chmod(config.KEY_FILE, 0o600)
+        except OSError:
+            pass
+    config.apply({"KALSHI_KEY_ID": key_id})
+    config.save()
+    bot.event("info", "Kalshi API key saved")
+    return web.json_response({"ok": True})
+
+
+async def reset_paper(_):
+    ok = bot.reset_paper()
+    return web.json_response({"ok": ok, "error": "" if ok else "Stop the bot and switch to paper first."})
+
+
+def _live_mode(body):
+    mode = (body or {}).get("mode") or config.MODE
+    if mode not in ("demo", "live"):
+        raise RuntimeError("Switch to Demo or Live first.")
+    return mode
+
+
+async def _guard(fn):
+    from bot.kalshi import friendly
+    try:
+        return web.json_response(await fn())
+    except FileNotFoundError:
+        return web.json_response({"ok": False, "error": "No private key saved yet."}, status=400)
+    except Exception as e:
+        return web.json_response({"ok": False, "error": friendly(e)}, status=400)
+
+
+async def live_check(request):
+    body = await request.json() if request.can_read_body else {}
+    return await _guard(lambda: bot.check_connection(_live_mode(body)))
+
+
+async def live_test_order(request):
+    body = await request.json() if request.can_read_body else {}
+    return await _guard(lambda: bot.test_order(_live_mode(body)))
+
+
+async def live_transfer(request):
+    body = await request.json()
+    return await _guard(lambda: bot.move_funds(_live_mode(body), float(body.get("amount", 0))))
+
+
+async def panic(_):
+    await bot.panic()
+    return web.json_response({"ok": True})
+
+
+async def on_startup(app):
+    app["bot"] = asyncio.create_task(bot.run())
+    app["upd"] = asyncio.create_task(_update_loop())
+    url = f"http://localhost:{config.PORT}"
+    print(f"\n  kalbot dashboard: {url}\n  Close this window to shut the bot down.\n")
+    if "--no-browser" not in sys.argv:
+        asyncio.get_event_loop().call_later(1.0, webbrowser.open, url)
+
+
+async def on_cleanup(app):
+    await bot.stop()
+    app["bot"].cancel()
+    app["upd"].cancel()
+    if bot.session:
+        await bot.session.close()
+
+
+def port_busy(port):
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind(("127.0.0.1", port))
+            return False
+        except OSError:
+            return True
+
+
+def main():
+    if port_busy(config.PORT):
+        print(f"\n  Another kalbot is already running (maybe an older copy).\n"
+              f"  Close its black window, or end python.exe in Task Manager, then start this one again.\n"
+              f"  (Only one bot runs at a time so two copies can't trade at once.)\n")
+        sys.exit(1)
+    app = web.Application()
+    app.add_routes([web.get("/", index), web.get("/safety", safety_page), web.get("/api/safety", safety), web.get("/api/state", state), web.get("/ws", ws_handler),
+                    web.post("/api/start", start), web.post("/api/stop", stop),
+                    web.get("/api/settings", get_settings), web.post("/api/settings", post_settings),
+                    web.post("/api/keys", post_keys), web.post("/api/reset-paper", reset_paper),
+                    web.post("/api/live/check", live_check), web.post("/api/live/test-order", live_test_order),
+                    web.post("/api/live/transfer", live_transfer), web.post("/api/panic", panic), web.post("/api/update/check", update_check), web.post("/api/update/apply", update_apply),
+                    web.static("/static", WEB)])
+    app.on_startup.append(on_startup)
+    app.on_cleanup.append(on_cleanup)
+    web.run_app(app, host="127.0.0.1", port=config.PORT, print=None)
+
+
+if __name__ == "__main__":
+    main()
