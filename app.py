@@ -24,8 +24,8 @@ async def index(_):
 UPDATE = {"current": updater.version(), "latest": None, "available": False, "source": "", "error": "", "checked": 0}
 
 
-def full_state():
-    s = bot.state()
+def full_state(light=False):
+    s = bot.state(light)
     s["version"] = updater.version()
     s["version_label"] = updater.label(s["version"])
     s["update"] = UPDATE
@@ -92,10 +92,12 @@ async def state(_):
 async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
+    n = 0
     try:
         while not ws.closed:
-            await ws.send_str(json.dumps(full_state()))
-            await asyncio.sleep(0.5)
+            await ws.send_str(json.dumps(full_state(light=n % 8 != 0)))   # full every 2s, small ones 4x a second
+            n += 1
+            await asyncio.sleep(0.25)
     except (ConnectionResetError, RuntimeError):
         pass
     return ws

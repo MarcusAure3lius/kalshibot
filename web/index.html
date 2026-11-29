@@ -88,7 +88,7 @@ canvas{display:block;width:100%}
 .sigdot{background:var(--faint)!important;box-shadow:none!important}
 .sigbig{font-size:26px;font-weight:800;letter-spacing:.02em;line-height:1.1;color:var(--muted)}
 .prog{height:5px;background:var(--panel2);border-radius:2px;margin-top:10px;overflow:hidden}
-.prog div{height:100%;width:0;background:var(--amber);transition:width .4s}
+.prog div{height:100%;width:0;background:var(--amber);transition:width .25s linear}
 .c-signal[data-state=go]{border-color:var(--up);animation:sigflash 1s ease-in-out infinite}
 .c-signal[data-state=go] .sigbig{color:var(--up)}
 .c-signal[data-state=go] .sigdot{background:var(--up)!important;box-shadow:0 0 10px var(--up)!important}
@@ -413,6 +413,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
     <div class="pb">
       <div class="radar-wrap" id="radarWrap">
         <canvas id="radar" aria-label="BTC price around the 15 minute window, by distance from the target"></canvas>
+        <canvas id="radarFx" aria-hidden="true"></canvas>
         <div class="rc num"><div class="l" id="rLab">ENDS IN</div><div class="t" id="rClock">--:--</div><div class="d" id="rDelta">–</div></div>
         <div class="burst" id="burst"></div>
       </div>
@@ -513,6 +514,10 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 const $ = id => document.getElementById(id);
 const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const store = {get(k, d){ try { return localStorage.getItem(k) ?? d } catch { return d } }, set(k, v){ try { localStorage.setItem(k, v) } catch {} }};
+let dirty = false, recvAt = 0, lastFx = 0;
+/* only touch the page when something actually changed: no flicker, far less work per update */
+Object.defineProperty(HTMLElement.prototype, "html", {set(v){ if (this._h !== v) { this._h = v; this.innerHTML = v; } }, get(){ return this.innerHTML; }});
+Object.defineProperty(HTMLElement.prototype, "text", {set(v){ v = String(v); if (this._t !== v) { this._t = v; this.textContent = v; } }, get(){ return this.textContent; }});
 let S = null, settings = null, busy = false, filter = "trades", lastSettled = null, hover = null;
 let period = store.get("period", "today"), range = store.get("range", "win"), lastAction = null, lastSig = null, seenTape = new Set();
 
@@ -532,7 +537,18 @@ colors();
 function connect(){
   const ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onopen = () => $("offline").classList.remove("show");
-  ws.onmessage = e => { S = JSON.parse(e.data); render(); };
+  ws.onmessage = e => {
+    const M = JSON.parse(e.data); recvAt = performance.now();
+    if (M.window && M.window.path == null) {                 // small update: append the newest price points
+      const old = S && S.window;
+      let path = old && old.ticker === M.window.ticker && old.path ? old.path : [];
+      const lastT = path.length ? path[path.length - 1][0] : -1, add = M.window.path_tail.filter(p => p[0] > lastT);
+      if (add.length) { path = path.concat(add); if (path.length > 1300) path = path.slice(-1200); }
+      M.window.path = path;
+    }
+    S = Object.assign(S || {settled: [], btc_hist: [], equity: []}, M);
+    dirty = true;
+  };
   ws.onclose = () => { $("offline").classList.add("show"); setTimeout(connect, 2000); };
 }
 connect();
@@ -737,24 +753,24 @@ function render(){
   const a = S.account, w = S.window, L = S.live;
   renderModes();
   if (S.error) showAlert(S.error);
-  $("go").textContent = S.trading ? "STOP" : "START";
+  $("go").text = S.trading ? "STOP" : "START";
   $("go").classList.toggle("running", S.trading);
 
   const left = w ? Math.max(0, w.close - S.now) : null;
   const clockTxt = left == null ? "--:--" : `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
   const d = w && w.strike && S.price ? S.price - w.strike : null;
-  $("hBtc").textContent = money(S.price);
-  $("hTgt").textContent = w && w.strike ? money(w.strike) : "–";
+  $("hBtc").text = money(S.price);
+  $("hTgt").text = w && w.strike ? money(w.strike) : "–";
   signed($("hDelta"), d); $("hDelta").classList.add("v");
-  $("hClock").textContent = clockTxt; $("hClock").className = "v" + (left != null && left <= 60 ? " amb" : "");
+  $("hClock").text = clockTxt; $("hClock").className = "v" + (left != null && left <= 60 ? " amb" : "");
 
   renderAccount(a, L); renderProfit(); renderBet(); renderSignal(); renderSetups();
   renderFooter(w);
-  if (lastSettled !== null && a.windows > lastSettled && S.settled[0]) {
-    const r = S.settled[0];
-    toast(money(r.pnl, true), `Window settled ${r.winner === "up" ? "UP" : "DOWN"}. Balance ${money(r.balance)}.`, r.pnl >= 0 ? "good" : "bad"); chime();
+  const top = S.settled && S.settled[0];
+  if (top && lastSettled !== null && top.time !== lastSettled) {
+    toast(money(top.pnl, true), `Window settled ${top.winner === "up" ? "UP" : "DOWN"}. Balance ${money(top.balance)}.`, top.pnl >= 0 ? "good" : "bad"); chime();
   }
-  lastSettled = a.windows;
+  if (S.settled) lastSettled = top ? top.time : 0;
   renderAction();
 
   if (w) { renderOdds(w); drawRadar(w, left, clockTxt, d); }
@@ -766,18 +782,18 @@ function render(){
 }
 
 function renderAccount(a, L){
-  $("acctLabel").textContent = L ? `KALSHI ${S.mode.toUpperCase()}` : "PAPER MONEY";
-  $("acctBal").textContent = money(a.equity);
+  $("acctLabel").text = L ? `KALSHI ${S.mode.toUpperCase()}` : "PAPER MONEY";
+  $("acctBal").text = money(a.equity);
   const inBets = Math.max(0, a.equity - a.balance);
-  $("acctSub").innerHTML = L ? `Kalshi crypto cash <b>${money(L.cash_crypto)}</b> · in bets <b>${money(inBets)}</b>`
+  $("acctSub").html = L ? `Kalshi crypto cash <b>${money(L.cash_crypto)}</b> · in bets <b>${money(inBets)}</b>`
     : `Cash <b>${money(a.balance)}</b> · in bets <b>${money(inBets)}</b> · started <b>${money(a.start)}</b>`;
-  $("acctLimits").innerHTML = `Max <b>${money(S.limits.trade)}</b> a trade · <b>${money(S.limits.window)}</b> a window`;
+  $("acctLimits").html = `Max <b>${money(S.limits.trade)}</b> a trade · <b>${money(S.limits.window)}</b> a window`;
 }
 
 function renderProfit(){
   const P = S.periods && S.periods[period]; if (!P) return;
-  const el = $("profVal"); el.textContent = money(P.pnl, true); el.className = "big " + (P.pnl > 0 ? "pos" : P.pnl < 0 ? "neg" : "");
-  $("profSub").innerHTML = P.windows ? `<b>${P.windows}</b> windows traded · <b>${P.wins}</b> won (${Math.round(P.wins / P.windows * 100)}%)` : "no settled windows in this period";
+  const el = $("profVal"); el.text = money(P.pnl, true); el.className = "big " + (P.pnl > 0 ? "pos" : P.pnl < 0 ? "neg" : "");
+  $("profSub").html = P.windows ? `<b>${P.windows}</b> windows traded · <b>${P.wins}</b> won (${Math.round(P.wins / P.windows * 100)}%)` : "no settled windows in this period";
   const cv = $("profChart"), [c, W, H] = setup(cv);
   if (P.series.length < 2) { c.fillStyle = C.faint; c.fillText("chart fills in as windows settle", 0, H / 2); return; }
   let cum = 0; const ys = [0, ...P.series.map(r => cum += r[1])];
@@ -794,22 +810,22 @@ function renderBet(){
   $("betCard").classList.toggle("has", !!P);
   const W = (S.pending || [])[0];
   if (!P && W) {
-    $("betTag").textContent = W.strategy.toUpperCase();
-    body.innerHTML = `<div class="betline"><span class="cy">Waiting to buy</span> ${fmtN(W.shares)} <span class="${W.side === "up" ? "pos" : "neg"}">${W.side.toUpperCase()}</span> @ ${cents(W.price)}</div>
+    $("betTag").text = W.strategy.toUpperCase();
+    body.html = `<div class="betline"><span class="cy">Waiting to buy</span> ${fmtN(W.shares)} <span class="${W.side === "up" ? "pos" : "neg"}">${W.side.toUpperCase()}</span> @ ${cents(W.price)}</div>
       <div class="sub">Limit order at the bid, no fee. Cancels in ${Math.ceil(W.left_s)}s if nobody sells.</div>`;
     return;
   }
   if (!P) {
-    $("betTag").textContent = "";
+    $("betTag").text = "";
     const next = (S.setups || []).find(x => x.state === "closed" && x.detail.startsWith("opens"));
-    body.innerHTML = `<div class="betline mut">No open bet</div><div class="sub">${S.trading ? (next ? `${esc(next.name)} ${esc(next.detail)}` : esc(S.entry_note || "")) : "Press START to let the bot trade."}</div>`;
+    body.html = `<div class="betline mut">No open bet</div><div class="sub">${S.trading ? (next ? `${esc(next.name)} ${esc(next.detail)}` : esc(S.entry_note || "")) : "Press START to let the bot trade."}</div>`;
     return;
   }
-  $("betTag").textContent = (P.strategy || "").toUpperCase();
+  $("betTag").text = (P.strategy || "").toUpperCase();
   const sideCls = P.side === "up" ? "pos" : "neg";
   const head = P.contracts >= 1 ? `<span class="${sideCls}">${fmtN(P.contracts)} ${P.side.toUpperCase()}</span> @ ${cents(P.avg)}` : `Closed out (${fmtN(P.paired)} paired)`;
   const u = P.unrealized;
-  body.innerHTML = `<div class="betline">${head}</div>
+  body.html = `<div class="betline">${head}</div>
     <div class="betgrid">
       <span>Cost</span><b>${money(P.cost)}</b>
       <span>Worth now</span><b class="${u == null ? "" : u >= 0 ? "pos" : "neg"}">${money(P.worth)}${u == null ? "" : ` (${money(u, true)})`}</b>
@@ -834,10 +850,10 @@ function renderSignal(){
     else if (s.state === "watching") { big = "WAIT"; sub = `${s.name}: ${s.detail}`; }
     else if (s.state === "closed") { big = "NO SETUP OPEN"; sub = list.map(x => `${x.name} ${x.detail}`).join(" · "); }
     else { big = "SETUPS OFF"; sub = "Turn a setup on in Settings > Entries."; }
-    $("sigSetup").textContent = s.name.toUpperCase();
+    $("sigSetup").text = s.name.toUpperCase();
   }
   card.dataset.state = state;
-  $("sigBig").textContent = big; $("sigSub").textContent = sub;
+  $("sigBig").text = big; $("sigSub").text = sub;
   $("sigProg").style.width = (prog * 100) + "%";
   const key = state === "go" ? s.key + s.side : null;
   if (key && key !== lastSig) chime();
@@ -846,9 +862,9 @@ function renderSignal(){
 
 function renderSetups(){
   const L = S.setups || [];
-  if (!L.length) { $("setups").innerHTML = `<div class="mut">Checklists appear once the window has prices.</div>`; return; }
+  if (!L.length) { $("setups").html = `<div class="mut">Checklists appear once the window has prices.</div>`; return; }
   const label = {pending: "ORDER PLACED", go: "BUY", confirming: "CONFIRMING", blocked: "BLOCKED", in: "BOUGHT", watching: "WATCHING", closed: "CLOSED", off: "OFF"};
-  $("setups").innerHTML = L.map(x => `<div class="setup" data-state="${x.state}">
+  $("setups").html = L.map(x => `<div class="setup" data-state="${x.state}">
       <h5>${esc(x.name)}${x.side ? ` <span class="${x.side === "up" ? "pos" : "neg"}">${x.side.toUpperCase()}</span>` : ""}<span class="st">${label[x.state]}</span></h5>
       <div class="why">${esc(x.detail)}</div>
       <ul>${x.checks.map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
@@ -863,27 +879,27 @@ function renderAction(){
   lastAction = A.id;
   const f = $("flash"), side = A.side.toUpperCase();
   f.classList.toggle("exit", A.kind === "exit");
-  $("flashK").textContent = A.kind === "entry" ? `BOUGHT · ${A.strategy.toUpperCase()}` : `CLOSED · ${A.why.replace("-", " ").toUpperCase()}`;
-  $("flashV").innerHTML = A.kind === "entry" ? `<span class="${A.side === "up" ? "pos" : "neg"}">${fmtN(A.shares)} ${side}</span> @ ${cents(A.price)}`
+  $("flashK").text = A.kind === "entry" ? `BOUGHT · ${A.strategy.toUpperCase()}` : `CLOSED · ${A.why.replace("-", " ").toUpperCase()}`;
+  $("flashV").html = A.kind === "entry" ? `<span class="${A.side === "up" ? "pos" : "neg"}">${fmtN(A.shares)} ${side}</span> @ ${cents(A.price)}`
     : `Bought ${fmtN(A.shares)} ${side} to lock it in`;
-  $("flashS").textContent = A.kind === "entry" ? `${money(A.cost)} on this bet${A.maker ? " · no fee" : ""}` : `at ${cents(A.price)}`;
+  $("flashS").text = A.kind === "entry" ? `${money(A.cost)} on this bet${A.maker ? " · no fee" : ""}` : `at ${cents(A.price)}`;
   f.classList.remove("show"); void f.offsetWidth; f.classList.add("show");
   const b = $("burst"); b.className = "burst"; void b.offsetWidth; b.className = "burst " + (A.kind === "entry" ? "go" : "exit");
   chime(true);
 }
 
 function renderFooter(w){
-  const f = $("fStatus"); f.textContent = S.status.toUpperCase(); f.className = "st" + (S.halted ? " halt" : "");
+  const f = $("fStatus"); f.text = S.status.toUpperCase(); f.className = "st" + (S.halted ? " halt" : "");
   const watch = S.price != null && !!w, cal = S.calibrated, tr = S.trading && cal;
-  $("steps").innerHTML = `<span class="${watch ? "done" : "now"}">[1] WATCH</span><span class="${cal ? "done" : S.trading ? "now" : ""}">[2] CALIBRATE${!cal && S.trading ? " → " + hm(S.next_window) : ""}</span><span class="${tr ? "now" : ""}">[3] TRADE</span>`;
-  $("fFeeds").innerHTML = Object.entries(S.sources).map(([k, s]) => `<span class="dot ${s.fresh ? "on" : ""}"></span>${k.slice(0, 4).toUpperCase()}`).join("&nbsp;&nbsp;");
-  $("fClock").textContent = new Date(S.now * 1000).toLocaleTimeString([], {hour12: false});
+  $("steps").html = `<span class="${watch ? "done" : "now"}">[1] WATCH</span><span class="${cal ? "done" : S.trading ? "now" : ""}">[2] CALIBRATE${!cal && S.trading ? " → " + hm(S.next_window) : ""}</span><span class="${tr ? "now" : ""}">[3] TRADE</span>`;
+  $("fFeeds").html = Object.entries(S.sources).map(([k, s]) => `<span class="dot ${s.fresh ? "on" : ""}"></span>${k.slice(0, 4).toUpperCase()}`).join("&nbsp;&nbsp;");
+  $("fClock").text = new Date(S.now * 1000).toLocaleTimeString([], {hour12: false});
 }
 
 function renderOdds(w){
   const up = w.up || {}, p = w.p_up, has = up.bid != null && up.ask != null;
-  $("oMe").textContent = p == null ? "–" : pct(p, 0);
-  $("oMkt").textContent = has ? `${cents(up.bid)}–${cents(up.ask)}` : "–";
+  $("oMe").text = p == null ? "–" : pct(p, 0);
+  $("oMkt").text = has ? `${cents(up.bid)}–${cents(up.ask)}` : "–";
   $("rMkt").style.display = has ? "" : "none";
   if (has) { $("rMkt").style.left = `calc(${up.bid * 100}% - 2px)`; $("rMkt").style.width = `calc(${(up.ask - up.bid) * 100}% + 4px)`; }
   $("rMe").style.display = p == null ? "none" : ""; if (p != null) $("rMe").style.left = (p * 100) + "%";
@@ -891,10 +907,10 @@ function renderOdds(w){
 
 function renderTapeTbl(){
   const T = S.tape || [];
-  $("tapeTxt").textContent = T.length ? `${T.length} recent · real traders` : "real traders, this window";
-  if (!T.length) { $("tapeTbl").innerHTML = `<tr><td class="mut">No trades in this window yet.</td></tr>`; return; }
+  $("tapeTxt").text = T.length ? `${T.length} recent · real traders` : "real traders, this window";
+  if (!T.length) { $("tapeTbl").html = `<tr><td class="mut">No trades in this window yet.</td></tr>`; return; }
   const fresh = new Set();
-  $("tapeTbl").innerHTML = T.map(t => { const k = `${t.t}|${t.side}|${t.price}|${t.size}`, isNew = seenTape.size && !seenTape.has(k); fresh.add(k);
+  $("tapeTbl").html = T.map(t => { const k = `${t.t}|${t.side}|${t.price}|${t.size}`, isNew = seenTape.size && !seenTape.has(k); fresh.add(k);
     return `<tr class="${isNew ? "tp-new" : ""} ${t.usd >= 100 ? "big-trade" : ""}"><td>${hms(t.t)}</td><td><span class="chip ${t.side}">BUY ${t.side === "up" ? "UP" : "DOWN"}</span></td><td class="r">${fmtN(t.size)} @ ${cents(t.price)}</td><td class="r">${money(t.usd)}</td></tr>`; }).join("");
   seenTape = fresh;
 }
@@ -903,14 +919,14 @@ function renderBlotter(){
   if (!S) return;
   const label = {exit: "EXIT", block: "SKIP", pause: "PAUSE", fill: "FILL", signal: "SIGNAL", settle: "SETTLE", window: "WINDOW", warn: "WARN", halt: "HALT", start: "START", stop: "STOP", info: "INFO"};
   const ev = S.events.filter(e => filter === "all" || (GROUPS[filter] || []).includes(e.kind)).slice(0, 80);
-  $("blot").innerHTML = ev.length ? ev.map(e => `<tr><td>${hms(e.t)}</td><td class="ty ${e.kind}">${label[e.kind] || e.kind.toUpperCase()}</td><td>${esc(e.text)}</td></tr>`).join("")
+  $("blot").html = ev.length ? ev.map(e => `<tr><td>${hms(e.t)}</td><td class="ty ${e.kind}">${label[e.kind] || e.kind.toUpperCase()}</td><td>${esc(e.text)}</td></tr>`).join("")
     : `<tr><td colspan="3" class="mut">Nothing yet.</td></tr>`;
 }
 
 function renderRules(){
   const rows = S.rules || [], bad = rows.filter(r => !r.ok).length;
-  $("rules").innerHTML = rows.map(r => `<li class="${r.ok ? "" : "no"}"><span class="dot ${r.ok ? "on" : ""}" style="${r.ok ? "" : "background:var(--down)"}"></span><b>${esc(r.name)}</b><span>${esc(r.detail)}</span></li>`).join("");
-  $("rulesTxt").innerHTML = !S.trading ? "bot stopped: signals only" : bad ? `<span class="neg">${bad} RULE${bad > 1 ? "S" : ""} BLOCKING</span>` : `<span class="pos">RULES ALL CLEAR</span>`;
+  $("rules").html = rows.map(r => `<li class="${r.ok ? "" : "no"}"><span class="dot ${r.ok ? "on" : ""}" style="${r.ok ? "" : "background:var(--down)"}"></span><b>${esc(r.name)}</b><span>${esc(r.detail)}</span></li>`).join("");
+  $("rulesTxt").html = !S.trading ? "bot stopped: signals only" : bad ? `<span class="neg">${bad} RULE${bad > 1 ? "S" : ""} BLOCKING</span>` : `<span class="pos">RULES ALL CLEAR</span>`;
 }
 
 function renderPerf(){
@@ -919,14 +935,14 @@ function renderPerf(){
   const st = [["WIN RATE", p.win_rate == null ? "–" : pct(p.win_rate)],
     ["PROFIT FACTOR", p.profit_factor ?? "–", p.profit_factor == null ? "" : p.profit_factor >= 1 ? "pos" : "neg"],
     ["AVG WIN", m(p.avg_win), "pos"], ["AVG LOSS", m(p.avg_loss), "neg"]];
-  $("stats").innerHTML = st.map(([k, v, c]) => `<div><div class="k">${k}</div><div class="v ${c || ""}">${v}</div></div>`).join("");
+  $("stats").html = st.map(([k, v, c]) => `<div><div class="k">${k}</div><div class="v ${c || ""}">${v}</div></div>`).join("");
   const mo = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(1) + "¢";
-  if (p.by_strategy.length) $("bystrat").innerHTML = p.by_strategy.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.fills}</td><td class="r">${fmtN(r.contracts)}</td><td class="r">${mo(r.mo5)} / ${mo(r.mo30)}</td><td class="r ${cls(r.pnl)}">${money(r.pnl, true)}${r.open ? ` <span class="mut">(${r.open} open)</span>` : ""}</td></tr>`).join("");
+  if (p.by_strategy.length) $("bystrat").html = p.by_strategy.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.fills}</td><td class="r">${fmtN(r.contracts)}</td><td class="r">${mo(r.mo5)} / ${mo(r.mo30)}</td><td class="r ${cls(r.pnl)}">${money(r.pnl, true)}${r.open ? ` <span class="mut">(${r.open} open)</span>` : ""}</td></tr>`).join("");
   const ex = Object.entries(p.exits || {});
   const E = Object.entries(S.entry || {}).map(([k, e]) => `${k}: ${e.mode === "patient" ? "bidding" : "buying at the ask"}` +
     (e.bids ? ` (${e.filled}/${e.bids} bids filled${e.after != null ? `, ${e.after > 0 ? "+" : ""}${e.after.toFixed(1)}¢ after` : ""})` : "") +
     (e.why ? ` · switched today: ${e.why}` : "")).join(" · ");
-  $("exitsTxt").innerHTML = (ex.length ? "Early exits: " + ex.map(([k, n]) => `${n} ${k.replace("-", " ")}`).join(", ") : "No early exits yet.") +
+  $("exitsTxt").html = (ex.length ? "Early exits: " + ex.map(([k, n]) => `${n} ${k.replace("-", " ")}`).join(", ") : "No early exits yet.") +
     (E ? `<br>Entries: ${esc(E)}` : "");
 }
 
@@ -935,23 +951,35 @@ function renderSystem(){
     ["Gap to Kalshi's index", S.calibrated ? money(-S.basis, true) : "–"],
     ["Typical 15-min move", S.sigma && S.price ? "±" + money(S.sigma * Math.sqrt(900) * S.price) : "–"],
     ...Object.entries(S.sources).map(([k, s]) => [`<span class="dot ${s.fresh ? "on" : ""}"></span>${k}`, s.price ? money(s.price) : "stale"])];
-  $("sysA").innerHTML = a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
+  $("sysA").html = a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("");
 }
 
 function renderSettled(){
   const rows = S.settled;
   if (!rows.length) return;
   const tot = rows.reduce((s, r) => s + r.pnl, 0);
-  $("tabTxt").innerHTML = `${rows.length} windows · <span class="${tot >= 0 ? "pos" : "neg"}">${money(tot, true)}</span>`;
-  $("settled").innerHTML = rows.map(r => `<tr><td>${hm(r.time - 900)}</td><td><span class="chip ${r.winner}">${r.winner === "up" ? "UP" : "DOWN"}</span></td><td class="r">${fmtN(r.up)}</td><td class="r">${fmtN(r.down)}</td><td class="r">${money(r.cost)}</td><td class="r">${money(r.fees)}</td><td class="r ${r.pnl >= 0 ? "pos" : "neg"}">${money(r.pnl, true)}</td><td class="r">${money(r.balance)}</td></tr>`).join("");
+  $("tabTxt").html = `${rows.length} windows · <span class="${tot >= 0 ? "pos" : "neg"}">${money(tot, true)}</span>`;
+  $("settled").html = rows.map(r => `<tr><td>${hm(r.time - 900)}</td><td><span class="chip ${r.winner}">${r.winner === "up" ? "UP" : "DOWN"}</span></td><td class="r">${fmtN(r.up)}</td><td class="r">${fmtN(r.down)}</td><td class="r">${money(r.cost)}</td><td class="r">${money(r.fees)}</td><td class="r ${r.pnl >= 0 ? "pos" : "neg"}">${money(r.pnl, true)}</td><td class="r">${money(r.balance)}</td></tr>`).join("");
 }
 
 /* ---------- canvas helpers ---------- */
+/* Draw a colored line in runs of the same color, with a soft glow pass underneath. Much cheaper than shadowBlur per segment. */
+function glowRuns(c, pts, xy, colorOf, width){
+  if (pts.length < 2) return;
+  const runs = []; let cur = null;
+  for (let i = 1; i < pts.length; i++) { const col = colorOf(pts[i]);
+    if (!cur || cur.col !== col) { cur = {col, pts: [pts[i - 1]]}; runs.push(cur); } cur.pts.push(pts[i]); }
+  c.lineJoin = c.lineCap = "round";
+  for (const pass of [0, 1]) for (const r of runs) {
+    c.beginPath(); r.pts.forEach((p, i) => { const [x, y] = xy(p); i ? c.lineTo(x, y) : c.moveTo(x, y); });
+    c.strokeStyle = pass ? r.col : r.col + "33"; c.lineWidth = pass ? width : width * 4; c.stroke(); }
+}
+let FONT = null;
 function setup(cv){
   const dpr = window.devicePixelRatio || 1, r = cv.getBoundingClientRect();
   if (cv.width !== Math.round(r.width * dpr) || cv.height !== Math.round(r.height * dpr)) { cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); }
   const c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, r.width, r.height);
-  c.font = `10px ${css("--mono")}`; c.textBaseline = "middle"; return [c, r.width, r.height];
+  c.font = FONT || (FONT = `10px ${css("--mono")}`); c.textBaseline = "middle"; return [c, r.width, r.height];
 }
 const PR = 62;
 function gridLines(c, W, H, x0, x1, rows, labelFn, padT = 6, padB = 18){
@@ -978,10 +1006,7 @@ function drawPrice(w){
     c.strokeStyle = C.amber; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(0, ys); c.lineTo(x1, ys); c.stroke(); c.setLineDash([]);
     c.fillStyle = C.amber; c.fillRect(x1 + 2, ys - 8, PR - 4, 16); c.fillStyle = C.bg; c.fillText(Math.round(w.strike).toLocaleString(), x1 + 6, ys);
   }
-  c.lineWidth = 1.6; c.lineJoin = "round"; c.shadowBlur = 6;
-  for (let i = 1; i < pts.length; i++) { const col = !w.strike ? C.text : pts[i][1] >= w.strike ? C.up : C.down; c.strokeStyle = col; c.shadowColor = col;
-    c.beginPath(); c.moveTo(x(pts[i - 1][0]), y(pts[i - 1][1])); c.lineTo(x(pts[i][0]), y(pts[i][1])); c.stroke(); }
-  c.shadowBlur = 0;
+  glowRuns(c, pts, p => [x(p[0]), y(p[1])], p => !w.strike ? C.text : p[1] >= w.strike ? C.up : C.down, 1.6);
   const last = pts[pts.length - 1];
   if (last) { const ly = y(last[1]); c.fillStyle = C.text; c.beginPath(); c.arc(x(last[0]), ly, 3, 0, 7); c.fill();
     c.fillStyle = last[1] >= (w.strike || 0) ? C.up : C.down; c.fillRect(x1 + 2, ly - 8, PR - 4, 16); c.fillStyle = C.bg; c.fillText(Math.round(last[1]).toLocaleString(), x1 + 6, ly); }
@@ -1017,6 +1042,21 @@ function drawBtc(){
   if (hover) crossV(c, x(hover.t), padT, H - padB);
 }
 
+let radarGeo = null;
+function drawRadarFx(now){
+  const cv = $("radarFx"); if (!cv || !radarGeo) return;
+  const [c] = setup(cv), G = radarGeo, ang = t => -Math.PI / 2 + (t - G.open) / (G.close - G.open) * Math.PI * 2;
+  const t = Math.min(now, G.close), a = ang(t);
+  if (c.createConicGradient) { const g = c.createConicGradient(a - Math.PI * .25, G.cx, G.cy);
+    g.addColorStop(0, "transparent"); g.addColorStop(.125, C.cyan + "1C"); g.addColorStop(.126, "transparent"); g.addColorStop(1, "transparent");
+    c.fillStyle = g; c.beginPath(); c.arc(G.cx, G.cy, G.R, 0, 7); c.fill(); }
+  c.strokeStyle = C.cyan + "99"; c.lineWidth = 1; c.beginPath(); c.moveTo(G.cx + Math.cos(a) * G.inner, G.cy + Math.sin(a) * G.inner); c.lineTo(G.cx + Math.cos(a) * G.R, G.cy + Math.sin(a) * G.R); c.stroke();
+  if (G.last) { const [lx, ly] = G.last, k = (Math.sin(now * Math.PI * 1.5) + 1) / 2;
+    c.fillStyle = C.text + "22"; c.beginPath(); c.arc(lx, ly, 6 + 4 * k, 0, 7); c.fill();
+    c.fillStyle = C.text; c.beginPath(); c.arc(lx, ly, 3.5, 0, 7); c.fill();
+    c.strokeStyle = C.text + Math.round(90 - 70 * k).toString(16).padStart(2, "0"); c.lineWidth = 1; c.beginPath(); c.arc(lx, ly, 7 + 7 * k, 0, 7); c.stroke(); }
+}
+
 function drawRadar(w, left, clockTxt, d){
   const cv = $("radar"), [c, W, H] = setup(cv), cx = W / 2, cy = H / 2, R = Math.min(W, H) / 2 - 18;
   const R0 = R * .55, span = R - R0, inner = R * .28;
@@ -1029,10 +1069,7 @@ function drawRadar(w, left, clockTxt, d){
   [inner, R0 - span / 2, R0 + span / 2, R].forEach((r, i) => { c.strokeStyle = C.grid; c.beginPath(); c.arc(cx, cy, r, 0, 7); c.stroke(); });
   // settlement wedge
   c.fillStyle = C.amber + "1C"; c.beginPath(); c.moveTo(cx, cy); c.arc(cx, cy, R, ang(w.close - 60), ang(w.close)); c.closePath(); c.fill();
-  // elapsed sweep
   const now = Math.min(S.now, w.close);
-  const g = c.createConicGradient ? c.createConicGradient(ang(now) - Math.PI * .25, cx, cy) : null;
-  if (g) { g.addColorStop(0, "transparent"); g.addColorStop(.125, C.cyan + "18"); g.addColorStop(.126, "transparent"); g.addColorStop(1, "transparent"); c.fillStyle = g; c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fill(); }
   // minute ticks + labels
   for (let m = 0; m < 15; m++) { const a = ang(w.open + m * 60), r1 = R + (m % 5 ? 3 : 0), r2 = R + 9;
     c.strokeStyle = m % 5 ? C.faint : C.muted; c.beginPath(); c.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); c.lineTo(cx + Math.cos(a) * r2, cy + Math.sin(a) * r2); c.stroke(); }
@@ -1053,24 +1090,17 @@ function drawRadar(w, left, clockTxt, d){
   // target ring
   c.strokeStyle = C.amber; c.lineWidth = 1.5; c.shadowBlur = 10; c.shadowColor = C.amber; c.beginPath(); c.arc(cx, cy, R0, 0, 7); c.stroke(); c.shadowBlur = 0;
   // price path
-  c.lineWidth = 2; c.shadowBlur = 8;
-  for (let i = 1; i < pts.length; i++) { const p0 = pts[i - 1], p1 = pts[i], col = !w.strike ? C.text : p1[1] >= w.strike ? C.up : C.down; c.strokeStyle = col; c.shadowColor = col;
-    c.beginPath(); c.moveTo(cx + Math.cos(ang(p0[0])) * rad(p0[1]), cy + Math.sin(ang(p0[0])) * rad(p0[1])); c.lineTo(cx + Math.cos(ang(p1[0])) * rad(p1[1]), cy + Math.sin(ang(p1[0])) * rad(p1[1])); c.stroke(); }
-  c.shadowBlur = 0;
+  glowRuns(c, pts, p => [cx + Math.cos(ang(p[0])) * rad(p[1]), cy + Math.sin(ang(p[0])) * rad(p[1])], p => !w.strike ? C.text : p[1] >= w.strike ? C.up : C.down, 2);
   // your bids shown as cyan arcs at the current angle (price -> distance via model is fuzzy, so show them as markers on the outer edge)
   const a = ang(now);
   w.quotes.forEach((q, i) => { c.strokeStyle = C.cyan; c.lineWidth = 3; c.beginPath(); c.arc(cx, cy, R + 4 + i * 4, a - .04, a + .04); c.stroke(); });
-  // current point
+  // the sweep hand, elapsed glow and current point are drawn every frame on the overlay (drawRadarFx)
   const last = pts[pts.length - 1];
-  if (last) { const lx = cx + Math.cos(ang(last[0])) * rad(last[1]), ly = cy + Math.sin(ang(last[0])) * rad(last[1]), pulse = 4 + 3 * Math.abs(Math.sin(S.now * 2));
-    c.fillStyle = C.text; c.shadowBlur = 14; c.shadowColor = C.text; c.beginPath(); c.arc(lx, ly, 3.5, 0, 7); c.fill(); c.shadowBlur = 0;
-    c.strokeStyle = C.text + "66"; c.lineWidth = 1; c.beginPath(); c.arc(lx, ly, pulse + 3, 0, 7); c.stroke(); }
-  // sweep hand
-  c.strokeStyle = C.cyan + "88"; c.lineWidth = 1; c.beginPath(); c.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner); c.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); c.stroke();
-  // center readout
-  $("rClock").textContent = clockTxt; $("rClock").className = "t" + (left <= 60 ? " amb" : "");
-  $("rLab").textContent = left <= 60 ? "SETTLEMENT MINUTE" : "ENDS IN";
-  const rd = $("rDelta"); rd.textContent = d == null ? "NO TARGET YET" : `${d >= 0 ? "UP" : "DOWN"} ${money(Math.abs(d))}`; rd.className = "d " + (d == null ? "mut" : d >= 0 ? "pos" : "neg");
+  radarGeo = {cx, cy, R, inner, open: w.open, close: w.close, last: last ? [cx + Math.cos(ang(last[0])) * rad(last[1]), cy + Math.sin(ang(last[0])) * rad(last[1])] : null};
+  if (reduceMotion) drawRadarFx(S.now);
+  // center readout $("rClock").className = "t" + (left <= 60 ? " amb" : "");
+  $("rLab").text = left <= 60 ? "SETTLEMENT MINUTE" : "ENDS IN";
+  const rd = $("rDelta"); rd.text = d == null ? "NO TARGET YET" : `${d >= 0 ? "UP" : "DOWN"} ${money(Math.abs(d))}`; rd.className = "d " + (d == null ? "mut" : d >= 0 ? "pos" : "neg");
 }
 
 /* hover on the BTC chart */
@@ -1091,8 +1121,22 @@ function drawRadar(w, left, clockTxt, d){
   });
   cv.addEventListener("mouseleave", () => { hover = null; $("tip").classList.remove("show"); S && drawBtc(); });
 })();
+const nowLocal = () => S ? S.now + Math.min(1.5, (performance.now() - recvAt) / 1000) : 0;
+function clockOf(left){ return left == null ? "--:--" : `${String(Math.floor(left / 60)).padStart(2, "0")}:${String(Math.floor(left % 60)).padStart(2, "0")}`; }
+function frame(ts){
+  requestAnimationFrame(frame);
+  if (!S) return;
+  if (dirty) { dirty = false; render(); }
+  const w = S.window, now = nowLocal(), left = w ? Math.max(0, w.close - now) : null, txt = clockOf(left);
+  $("hClock").text = txt; $("rClock").text = txt;
+  $("fClock").text = new Date(now * 1000).toLocaleTimeString([], {hour12: false});
+  if (ts - lastFx > 33 && !reduceMotion) { lastFx = ts; drawRadarFx(now); }
+}
+const reduceMotion = matchMedia("(prefers-reduced-motion: reduce)").matches;
+requestAnimationFrame(frame);
+
 function favicon(color){ const cv = document.createElement("canvas"); cv.width = cv.height = 32; const c = cv.getContext("2d"); c.fillStyle = color; c.fillRect(6, 6, 20, 20); const h = cv.toDataURL(); if ($("favicon").href !== h) $("favicon").href = h; }
-window.addEventListener("resize", () => S && render());
+window.addEventListener("resize", () => { if (S) { dirty = true; } });
 </script>
 </body>
 </html>

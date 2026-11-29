@@ -374,7 +374,9 @@ class Bot:
                     f"{time.strftime('%I:%M %p', time.localtime(nxt)).lstrip('0')} window")
         return self.status
 
-    def state(self):
+    def state(self, light=False):
+        """Everything the dashboard shows. light=True leaves out the slow-changing, heavy parts
+        (history, stats, the full price path) so frequent updates stay small and smooth."""
         m, b = self.engine.mkt, self.books
         now = time.time()
         rows = list(self.ex.settled)[-30:]
@@ -393,7 +395,8 @@ class Bot:
                         "cost_up": round(pos.cost["up"], 2), "cost_down": round(pos.cost["down"], 2),
                         "cost": round(sum(pos.cost.values()), 2), "fees": round(pos.fees, 3)} if pos else None,
                 "quotes": quotes,
-                "path": list(self.path),
+                "path": list(self.path) if not light else None,
+                "path_tail": list(self.path)[-6:],
                 "signal": self.engine.last_signal,
                 "book": b["up"].top(6) if b else None,
             }
@@ -401,7 +404,7 @@ class Bot:
             rules = self.rules.status(now, self.risk.account, self.sampler.sigma(), m.ticker if m else None, self.risk)
         except Exception:
             rules = []
-        return {
+        out = {
             "now": now, "trading": self.trading, "mode": self.ex_mode if self.trading else config.MODE,
             "status": self.risk.reason or self._status_text(), "halted": self.risk.halted, "error": self.error,
             "price": self.feed.price, "basis": round(self.feed.basis, 2),
@@ -417,15 +420,10 @@ class Bot:
                         "start": self.start_balance, "today": round(self.risk.day_pnl, 2),
                         "windows": len(traded), "wins": sum(1 for r in traded if r["pnl"] > 0),
                         "pnl": round(sum(r["pnl"] for r in traded), 2), "live": self.ex.live},
-            "settled": list(reversed(rows)),
-            "checks": [{"ticker": t, "official": o, "ours": round(e, 2)} for t, o, e in self.official_checks],
-            "equity": list(self.equity),
             "events": list(self.events)[:60],
             "live": self.ex.live_status(),
             "rules": rules,
             "entry_note": self.engine.entry_note if self.trading else "press Start to trade",
-            "perf": self.journal.stats(),
-            "periods": self.journal.periods(now, "paper" if not self.ex.live else self.ex_mode),
             "setups": self.engine.setups,
             "entry": self.engine.entry_report(),
             "pending": [{"strategy": k, "side": v["side"], "price": v["price"], "shares": v["shares"],
@@ -434,8 +432,18 @@ class Bot:
             "position": self._position(m, b),
             "last_action": self.engine.last_action,
             "tape": list(self.tape)[:25],
-            "btc_hist": list(self.btc_hist),
+            "light": light,
         }
+        if not light:
+            out.update({
+                "btc_hist": list(self.btc_hist),
+                "perf": self.journal.stats(),
+                "periods": self.journal.periods(now, "paper" if not self.ex.live else self.ex_mode),
+                "settled": list(reversed(rows)),
+                "equity": list(self.equity),
+                "checks": [{"ticker": t, "official": o, "ours": round(e, 2)} for t, o, e in self.official_checks],
+            })
+        return out
 
 
 def _bbo(book):
