@@ -337,10 +337,17 @@ class KalshiClient:
         return books_from_orderbook(await self._req("GET", f"/markets/{ticker}/orderbook",
                                                     params={"depth": 25}))
 
-    async def trades_since(self, ticker, min_ts):
-        data = await self._req("GET", "/markets/trades",
-                               params={"ticker": ticker, "min_ts": int(min_ts), "limit": 200})
-        return data.get("trades", [])
+    async def trades_since(self, ticker, min_ts, pages=1):
+        out, cursor = [], None
+        for _ in range(pages):
+            data = await self._req("GET", "/markets/trades",
+                                   params={"ticker": ticker, "min_ts": int(min_ts), "limit": 1000 if pages > 1 else 200,
+                                           "cursor": cursor})
+            out += data.get("trades", [])
+            cursor = data.get("cursor")
+            if not cursor:
+                break
+        return out
 
     async def result(self, ticker):
         m = await self.market(ticker)

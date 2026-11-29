@@ -37,6 +37,8 @@ Below that:
   Up next to Kalshi's price.
 - **BTC**: this window against the target, or the last 1 or 4 hours.
 - **What the bot is checking**: each setup's checklist, live, with a tick for every condition met.
+- **Who's buying**: a bar showing how much money real traders have spent buying Up vs Down
+  this window, and a minute-by-minute chart (green above the line = Up, red below = Down).
 - **Live Kalshi trades**: real trades by other people in this window: which side they
   bought, how many, at what price. (Kalshi has no public feed for its comments, so the
   dashboard shows what traders are actually doing instead.)
