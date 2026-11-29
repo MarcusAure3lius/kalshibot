@@ -462,3 +462,27 @@ def test_auto_entry_switches_when_price_moves_against_fills():
             eng.bid_log["momentum"].append(True)
         eng._auto_check("momentum")
         assert eng.entry_mode("momentum") == "instant" and "against fills" in eng.auto_off["momentum"][1]
+
+
+def test_forced_bet_once_per_window_held_to_settlement_and_counted_separately():
+    async def go():
+        with cfg(ENABLE_FORCED=True, FORCE_AT_LEFT_S=300, FORCE_SIZE_PCT=0.02, FORCE_MAX_PRICE=0.95,
+                 ENABLE_MOMENTUM=False, ENABLE_LATE_FAV=False, ENABLE_EXITS=True, TRADE_HOURS="09:00-09:01",
+                 BLACKOUTS="", VOL_MIN_BP=0.0):
+            ex, eng = _engine_at_minute5()
+            j = Journal(path=os.devnull, load_history=False); eng.journal = j
+            await eng.set_market(MKT)
+            books = {"up": book(.58, .60), "down": book(.40, .42)}
+            await eng.step(MKT.close - 400, 60050.0, books)
+            assert ex.pos(MKT).shares["up"] == 0                       # not time yet
+            await eng.step(MKT.close - 290, 60050.0, books)            # outside trading hours: still bets
+            n = ex.pos(MKT).shares["up"]
+            assert n >= 1 and n * 0.6 <= 100 * 0.02 + 1               # small, at least one contract
+            await eng.step(MKT.close - 280, 60050.0, books)
+            assert ex.pos(MKT).shares["up"] == n                        # once per window
+            await eng.step(MKT.close - 270, 60200.0, {"up": book(.90, .92), "down": book(.08, .10)})
+            assert ex.pos(MKT).shares["down"] == 0                      # never exited early
+            await ex.settle(MKT, "up"); j.on_settle(ex.settled[-1])
+            row = next(r for r in j.stats()["by_strategy"] if r["name"] == "forced")
+            assert row["won"] == 1 and row["done"] == 1 and row["win_rate"] == 1.0
+    asyncio.run(go())

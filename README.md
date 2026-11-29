@@ -159,6 +159,10 @@ Every half second the bot runs the same checklist, in this order:
      skips sudden spikes; late favorite stands aside if the lead is shrinking fast.
      Momentum also needs the price to be worth it after the fee.
    - Off by default: maker quoting, lag and final-minute lock-in.
+   - **1 BET / 15 MIN** (button at the top, off by default): forces the bot's best guess every
+     window, with 5 minutes left, sized at 2% and held to the end, even when no setup fires
+     and outside trading hours. It's for seeing the bot's win rate quickly. These show up as
+     "forced" in the stats, separate from the real setups. In Live it uses real money.
 3. **Rules gate.** Any "no" means no trade, and the reason goes in the blotter as SKIP:
    - Trading hours, days and blackout times (default blackout 8:28-8:36 for US data releases).
    - Each setup buys once per window (no adding to the same bet), at most 2 entries per

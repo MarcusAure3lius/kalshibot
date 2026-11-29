@@ -166,7 +166,8 @@ class Journal:
             "streak": f"{streak} {kind}{'s' if streak != 1 else ''}" if kind else "",
         }
         # by setup, from per-fill results
-        by = defaultdict(lambda: {"fills": 0, "contracts": 0.0, "pnl": 0.0, "open": 0, "mo5": [], "mo30": []})
+        by = defaultdict(lambda: {"fills": 0, "contracts": 0.0, "pnl": 0.0, "open": 0, "mo5": [], "mo30": [],
+                                  "won": 0, "done": 0})
         for f in self.fills:
             s = by[root(f["strategy"])]
             s["fills"] += 1
@@ -175,11 +176,15 @@ class Journal:
                 s["open"] += 1
             else:
                 s["pnl"] += f["pnl"]
+                if not f["strategy"].startswith("exit"):
+                    s["done"] += 1
+                    s["won"] += 1 if f["pnl"] > 0 else 0
             for h in MARKOUTS:
                 if f.get(f"mo{h}") is not None and not f["strategy"].startswith("exit"):
                     s[f"mo{h}"].append(f[f"mo{h}"])
         out["by_strategy"] = [{"name": k, "fills": v["fills"], "contracts": round(v["contracts"], 2), "pnl": round(v["pnl"], 2),
-                               "open": v["open"],
+                               "open": v["open"], "won": v["won"], "done": v["done"],
+                               "win_rate": round(v["won"] / v["done"], 3) if v["done"] else None,
                                "mo5": round(sum(v["mo5"]) / len(v["mo5"]), 2) if v["mo5"] else None,
                                "mo30": round(sum(v["mo30"]) / len(v["mo30"]), 2) if v["mo30"] else None}
                               for k, v in sorted(by.items(), key=lambda kv: -kv[1]["contracts"])]

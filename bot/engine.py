@@ -156,6 +156,10 @@ class Engine:
             self.entry_note = "calibrating"
             return
 
+        # forced bet: the bot's best guess once a window (for measuring its win rate). Skips the rules gate.
+        if config.ENABLE_FORCED:
+            await self._forced_bet(now, p, books, left)
+
         # 2. setups
         sigma = self.sampler.sigma()
         trend_z = None
@@ -245,6 +249,38 @@ class Engine:
             await self._requote(now, p, books, left, elapsed)
         elif self.quotes:
             await self._drop_quotes()
+
+    # ---------- forced bet ----------
+    async def _forced_bet(self, now, p, books, left):
+        if not (config.LATEFAV_END_S <= left <= config.FORCE_AT_LEFT_S) or self.setup_entries.get("forced") \
+                or self.tries.get("forced", 0) >= 3 or now < self.cooldown.get(("forced", "any"), 0):
+            return
+        side = "up" if p >= 0.5 else "down"
+        ask = books[side].best_ask
+        if ask is None or ask > config.FORCE_MAX_PRICE:
+            self.tries["forced"] = 3
+            self.events("info", f"Forced bet skipped: {side} costs {ask * 100:.0f}¢, over the limit" if ask else
+                                "Forced bet skipped: no price")
+            return
+        unit = ask + self.mkt.fees.per_share(ask)
+        shares = max(1, math.floor(self.risk.account * config.FORCE_SIZE_PCT / unit))
+        if shares * unit > self.ex.balance:
+            shares = math.floor(self.ex.balance / unit)
+        if shares < 1:
+            return
+        pw = p if side == "up" else 1 - p
+        o = strategies.TakerOrder("forced", side, float(shares), min(0.99, round(ask + config.MAX_SLIPPAGE, 4)), ask,
+                                  pw - ask, f"best guess {side} ({pw:.0%}), {left:.0f}s left")
+        self.events("signal", f"Forced bet: buy {shares} {side.title()} at about {ask * 100:.0f}¢ ({o.reason})")
+        self.ex.fill_reason = o.reason
+        got = await self.ex.buy_taker(self.mkt, o, books[side])
+        self.cooldown[("forced", "any")] = now + 5
+        if got:
+            self._action("entry", o, got, now)
+            self.setup_entries["forced"] = 1
+            self.rules.record_entry(self.mkt.ticker, now)
+        else:
+            self.tries["forced"] = self.tries.get("forced", 0) + 1
 
     # ---------- entry style ----------
     def entry_mode(self, strat):
@@ -479,6 +515,15 @@ class Engine:
                              ("Lead not shrinking fast", tz is None or tz >= -config.LATEFAV_MAX_AGAINST_Z,
                               "–" if tz is None else f"{tz:+.1f}σ"),
                              ("Tight spread, enough contracts", book_ok[0], "" if book_ok[0] else book_ok[1])]))
+            if config.ENABLE_FORCED:
+                fa = books[side].best_ask if side else None
+                out.append(card("forced", "Forced bet", True,
+                                config.LATEFAV_END_S <= left <= config.FORCE_AT_LEFT_S,
+                                (f"bets with {config.FORCE_AT_LEFT_S // 60}:{config.FORCE_AT_LEFT_S % 60:02d} left" if left > config.FORCE_AT_LEFT_S
+                                 else "done for this window"),
+                                [(f"Best guess: {side.upper()} ({ps:.0%})", True, ""),
+                                 (f"Price at most {config.FORCE_MAX_PRICE * 100:.0f}¢", fa is not None and fa <= config.FORCE_MAX_PRICE,
+                                  f"{fa * 100:.0f}¢" if fa is not None else "–")]))
         self.setups = out
         return out
 

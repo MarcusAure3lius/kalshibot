@@ -48,6 +48,7 @@ header.bar{display:flex;align-items:stretch;border-bottom:1px solid var(--line);
 .go{font-size:12px;font-weight:800;letter-spacing:.12em;padding:9px 18px;border-radius:4px;background:var(--up);color:#02140C;box-shadow:0 0 18px #14E58E55}
 .go.running{background:transparent;color:var(--down);box-shadow:inset 0 0 0 1px var(--down)}
 .go:disabled{opacity:.5;cursor:wait}
+.btn.force[aria-pressed=true]{color:var(--bg);background:var(--amber);border-color:var(--amber)}
 .btn.upd{display:none;color:var(--amber);border-color:#FFB22466}
 .btn.upd.show{display:inline-block}
 .btn.kill{color:var(--down);border-color:#FF4D6166;display:none}
@@ -110,7 +111,7 @@ canvas{display:block;width:100%}
 .chance .cl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
 .chance .cl b{font-size:15px}
 /* setups */
-.setups{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.setups{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
 .setup{border:1px solid var(--line);border-radius:5px;padding:9px 10px;background:var(--panel2)}
 .setup h5{margin:0 0 2px;font-size:12.5px;display:flex;gap:8px;align-items:center}
 .setup h5 .st{margin-left:auto;font-size:10px;letter-spacing:.08em;padding:1px 6px;border-radius:2px;color:var(--muted);border:1px solid var(--line)}
@@ -362,6 +363,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
       <button data-mode="demo" aria-pressed="false" title="Kalshi's practice exchange">DEMO</button>
       <button data-mode="live" aria-pressed="false" title="Real money">LIVE</button>
     </div>
+    <button class="btn force" id="forceBtn" aria-pressed="false" title="Make the bot's best guess every 15 minutes, so you can see its win rate faster">1 BET / 15 MIN</button>
     <button class="btn kill" id="killBtn" title="Stop and cancel every bot order on Kalshi">CANCEL ALL</button>
     <button class="btn upd" id="updBtn" title="A newer version of kalbot is ready">UPDATE READY</button>
     <a class="btn" href="/safety" style="text-decoration:none" title="What the bot can and can never do with your money">SAFETY</a>
@@ -455,8 +457,8 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
     <div class="pb num perfg">
       <div class="stats" id="stats"></div>
       <div style="overflow-x:auto">
-        <table class="tbl"><thead><tr><th>SETUP</th><th class="r">TRADES</th><th class="r">CONTRACTS</th><th class="r" title="Price move in your favour 5s / 30s after buying">PRICE MOVE AFTER BUY</th><th class="r">PROFIT</th></tr></thead>
-          <tbody id="bystrat"><tr><td colspan="5" class="mut">No trades yet. Each setup's results show here once its windows settle.</td></tr></tbody></table>
+        <table class="tbl"><thead><tr><th>SETUP</th><th class="r">TRADES</th><th class="r">WON</th><th class="r">CONTRACTS</th><th class="r" title="Price move in your favour 5s / 30s after buying">PRICE MOVE AFTER BUY</th><th class="r">PROFIT</th></tr></thead>
+          <tbody id="bystrat"><tr><td colspan="6" class="mut">No trades yet. Each setup's results show here once its windows settle.</td></tr></tbody></table>
         <div class="mut" id="exitsTxt" style="font-size:11px;margin-top:6px"></div>
       </div>
     </div>
@@ -574,6 +576,14 @@ async function toggle(){
 $("killBtn").onclick = async () => { if (confirm("Stop trading and cancel every bot order on Kalshi?")) await fetch("/api/panic", {method: "POST"}); };
 function showAlert(t){ $("alertText").textContent = t; $("alert").classList.toggle("show", !!t); }
 $("alertClose").onclick = () => showAlert("");
+function renderForce(){ if (settings) $("forceBtn").setAttribute("aria-pressed", !!settings.values.ENABLE_FORCED); }
+$("forceBtn").onclick = async () => {
+  if (!settings) return;
+  const on = !settings.values.ENABLE_FORCED;
+  if (on && currentMode() === "live" && !confirm("Forced bets use real money in Live mode: one bet every 15 minutes. Turn on?")) return;
+  const r = await postSettings({ENABLE_FORCED: on});
+  if (r.ok) { settings.values = r.values; renderForce(); toast(on ? "Forced bets on" : "Forced bets off", on ? `The bot will make its best guess with ${Math.round(settings.values.FORCE_AT_LEFT_S / 60)} minutes left in every window, sized at ${Math.round(settings.values.FORCE_SIZE_PCT * 100)}% of the account. They show as "forced" in the stats.` : "Only the real setups trade now.", "good"); }
+};
 const currentMode = () => settings ? settings.values.MODE : (S && S.mode) || "paper";
 document.querySelectorAll(".seg button").forEach(b => b.onclick = async () => {
   if (S && S.trading) return;
@@ -597,7 +607,7 @@ const PRESETS = {
             DAILY_LOSS_PCT: .30, DAILY_PROFIT_LOCK_PCT: .20, WEEKLY_LOSS_PCT: .40, MOM_Z: .8, MOM_CONFIRM_S: 10, STOP_LOSS: .15, SIZING_MODE: "fixed"},
 };
 let tab = store.get("tab", "Account"), draft = {};
-async function loadSettings(){ settings = await fetch("/api/settings").then(r => r.json()); draft = {}; buildSettings(); renderModes(); }
+async function loadSettings(){ settings = await fetch("/api/settings").then(r => r.json()); draft = {}; buildSettings(); renderModes(); renderForce(); }
 const postSettings = v => fetch("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(v)}).then(r => r.json());
 const valueOf = n => n in draft ? draft[n] : settings.values[n];
 function buildSettings(){
@@ -712,7 +722,7 @@ document.querySelectorAll(".preset").forEach(b => b.onclick = () => { Object.ass
 function setNote(t, cls){ $("saveNote").textContent = t; $("saveNote").className = "note " + cls; }
 $("saveSettings").onclick = async () => {
   const r = await postSettings(draft);
-  if (r.ok) { settings.values = r.values; draft = {}; buildSettings(); setNote("Saved. Applies right away.", "ok"); } else setNote(r.error, "err");
+  if (r.ok) { settings.values = r.values; draft = {}; buildSettings(); renderForce(); setNote("Saved. Applies right away.", "ok"); } else setNote(r.error, "err");
 };
 function acctNote(t, cls){ $("acctNote").textContent = t; $("acctNote").className = "note " + cls; }
 async function liveCall(url, body, ok){
@@ -947,7 +957,7 @@ function renderPerf(){
     ["AVG WIN", m(p.avg_win), "pos"], ["AVG LOSS", m(p.avg_loss), "neg"]];
   $("stats").html = st.map(([k, v, c]) => `<div><div class="k">${k}</div><div class="v ${c || ""}">${v}</div></div>`).join("");
   const mo = v => v == null ? "–" : (v > 0 ? "+" : "") + v.toFixed(1) + "¢";
-  if (p.by_strategy.length) $("bystrat").html = p.by_strategy.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.fills}</td><td class="r">${fmtN(r.contracts)}</td><td class="r">${mo(r.mo5)} / ${mo(r.mo30)}</td><td class="r ${cls(r.pnl)}">${money(r.pnl, true)}${r.open ? ` <span class="mut">(${r.open} open)</span>` : ""}</td></tr>`).join("");
+  if (p.by_strategy.length) $("bystrat").html = p.by_strategy.map(r => `<tr><td>${esc(r.name)}</td><td class="r">${r.fills}</td><td class="r">${r.done ? `${r.won}/${r.done} (${Math.round(r.win_rate * 100)}%)` : "–"}</td><td class="r">${fmtN(r.contracts)}</td><td class="r">${mo(r.mo5)} / ${mo(r.mo30)}</td><td class="r ${cls(r.pnl)}">${money(r.pnl, true)}${r.open ? ` <span class="mut">(${r.open} open)</span>` : ""}</td></tr>`).join("");
   const ex = Object.entries(p.exits || {});
   const E = Object.entries(S.entry || {}).map(([k, e]) => `${k}: ${e.mode === "patient" ? "bidding" : "buying at the ask"}` +
     (e.bids ? ` (${e.filled}/${e.bids} bids filled${e.after != null ? `, ${e.after > 0 ? "+" : ""}${e.after.toFixed(1)}¢ after` : ""})` : "") +
