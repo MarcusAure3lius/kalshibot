@@ -3,11 +3,13 @@ PaperExchange: simulated money, fills simulated against Kalshi's real book and r
 KalshiExchange: real orders on Kalshi's demo or live exchange."""
 import csv
 import itertools
+import math
 import os
 import time
 from collections import defaultdict
 
 import config
+from bot.vault import Vault
 from bot.kalshi import (KalshiError, fill_count, fill_price, fill_side, fnum, friendly,
                         is_ours, new_client_id)
 
@@ -53,6 +55,7 @@ class PaperExchange:
         self.settled = []                     # rows for the dashboard
         self.on_fill = None                   # journal hook, set by the engine
         self.fill_reason = ""
+        self.vault = Vault("paper")           # locked profits: never part of self.balance
 
     async def start(self):
         pass
@@ -62,7 +65,8 @@ class PaperExchange:
 
     def window_spend(self, mkt):
         p = self.positions.get(mkt.ticker)
-        resting = sum(o["price"] * o["left"] for o in self.orders.values() if o["mkt"].ticker == mkt.ticker)
+        resting = sum(o["price"] * o["left"] for o in self.orders.values()        # exit bids only close positions,
+                      if o["mkt"].ticker == mkt.ticker and not o.get("strategy", "").startswith("exit"))   # so they don't use budget
         return (sum(p.cost.values()) if p else 0.0) + resting
 
     def _record_fill(self, mkt, side, shares, price, strategy, taker, fee=None):
@@ -99,9 +103,11 @@ class PaperExchange:
         return order.shares - left
 
     # ---------- maker ----------
-    async def place_bid(self, mkt, side, price, shares, strategy="maker", reason="maker bid", ttl=None):
+    async def place_bid(self, mkt, side, price, shares, strategy="maker", reason="maker bid", ttl=None, now=None):
+        """`now` is the engine's clock, so backtests replaying old data can fill bids from old trades."""
         oid = next(self._ids)
-        self.orders[oid] = dict(mkt=mkt, side=side, price=price, left=shares, placed=time.time(),
+        self.orders[oid] = dict(mkt=mkt, side=side, price=price, left=shares,
+                                placed=now if now is not None else time.time(),
                                 strategy=strategy, reason=reason)
         return oid
 
@@ -124,15 +130,35 @@ class PaperExchange:
             if price > o["price"] + 1e-9 or size <= 0:
                 continue
             avail = size if price < o["price"] - 1e-9 else size * config.PAPER_QUEUE_FACTOR
-            fill = min(o["left"], round(avail, 2))
-            if fill <= 0:
+            # Live orders fill in whole contracts, so paper does too: small prints add up until
+            # there's at least one full contract's worth.
+            o["credit"] = o.get("credit", 0.0) + avail
+            fill = math.floor(min(o["left"], o["credit"]) + 1e-9)
+            if fill < 1:
                 continue
+            o["credit"] -= fill
             self.fill_reason = o.get("reason", "maker bid")
             self._record_fill(o["mkt"], side, fill, o["price"], o.get("strategy", "maker"), taker=False)
             o["left"] -= fill
             size -= fill
             if o["left"] <= 1e-9:
                 del self.orders[oid]
+
+    def cross_fill(self, oid, book):
+        """Paper only: if the ask has dropped to or below a resting bid, a real bid would have
+        traded there, so fill it at the bid (as a maker)."""
+        o = self.orders.get(oid)
+        if not o or book.best_ask is None or book.best_ask > o["price"] + 1e-9:
+            return 0
+        n = math.floor(min(o["left"], sum(q for p, q in book.ask_levels() if p <= o["price"] + 1e-9)) + 1e-9)
+        if n < 1:
+            return 0
+        self.fill_reason = o.get("reason", "")
+        self._record_fill(o["mkt"], o["side"], n, o["price"], o.get("strategy", "maker"), taker=False)
+        o["left"] -= n
+        if o["left"] <= 1e-9:
+            del self.orders[oid]
+        return n
 
     async def sync(self):
         pass
@@ -153,13 +179,17 @@ class PaperExchange:
         payout = p.shares[winner]
         self.balance += payout
         pnl = payout - sum(p.cost.values())
+        locked = self.vault.lock(pnl)                 # half of any profit is set aside for good
+        self.balance -= locked
+        if locked:
+            self.events("vault", f"Locked ${locked:.2f} of the ${pnl:.2f} profit. Saved so far: ${self.vault.locked:.2f}")
         row = dict(time=int(time.time()), ticker=mkt.ticker, winner=winner,
                    up=round(p.shares["up"], 2), down=round(p.shares["down"], 2),
                    cost=round(sum(p.cost.values()), 2), fees=round(p.fees, 3),
                    paired=round(min(p.shares["up"], p.shares["down"]), 2),
                    payout=round(payout, 2), pnl=round(pnl, 2), balance=round(self.balance, 2),
                    strategies=";".join(f"{k}={v:.2f}" for k, v in p.by_strategy.items()),
-                   mode=self.mode_name())
+                   mode=self.mode_name(), locked=round(locked, 2), vault=round(self.vault.locked, 2))
         self.settled.append(row)
         self._log(row)
         return pnl
@@ -222,9 +252,11 @@ class KalshiExchange(PaperExchange):
         self.kalshi = {"total": None, "shards": {}, "portfolio": None, "synced": 0.0}
         self.session_pnl = 0.0
         self.unknown_fill_tickers = set()
+        self.recent = {}            # kalshi order id -> (strategy, reason) for orders we just canceled
         self.paused_until = 0.0
         self._sync_n = 0
         self.balance = 0.0
+        self.vault = Vault(client.mode)
 
     # ---------- lifecycle ----------
     async def start(self):
@@ -239,6 +271,7 @@ class KalshiExchange(PaperExchange):
         n = await self.cancel_all()
         if n:
             self.events("info", f"Canceled {n} leftover bot order{'s' if n != 1 else ''} on Kalshi")
+        await self._move_to_vault()                       # finish any move a past run couldn't
         self.events("info", f"Connected to Kalshi {config.MODE}. Crypto balance ${shard_cash:.2f}, "
                             f"bot bankroll ${self.balance:.2f}")
 
@@ -246,9 +279,26 @@ class KalshiExchange(PaperExchange):
         info = await self.client.balance_info()
         self.kalshi.update(info, synced=time.time())
         cash = info["shards"].get(config.CRYPTO_SHARD, info["total"]) if info["shards"] else info["total"]
+        cash -= self.vault.pending                        # locked profit still waiting to be moved out
         open_cost = sum(sum(p.cost.values()) for p in self.positions.values())
-        cap = config.LIVE_BANKROLL_USD + self.session_pnl - open_cost
+        cap = config.LIVE_BANKROLL_USD + self.session_pnl - self.vault.session - open_cost
         self.balance = max(0.0, min(cash, cap))
+
+    async def _move_to_vault(self):
+        """Move locked profit from the crypto balance (which the bot trades) to the main balance
+        (which API orders can't use). If it fails, it stays locked and is retried later."""
+        amt = math.floor(self.vault.pending * 100 + 1e-9) / 100
+        if amt < 0.01 or not self.kalshi["shards"]:
+            return
+        try:
+            await self.client.transfer_to_shard(amt, 0, from_shard=config.CRYPTO_SHARD)
+        except KalshiError as e:
+            self.events("warn", f"Couldn't move ${amt:.2f} of locked profit to your main balance yet "
+                                f"({friendly(e)}). It stays locked; the bot will try again.")
+            return
+        self.vault.moved(amt)
+        self.events("vault", f"Moved ${amt:.2f} of locked profit to your main Kalshi balance, "
+                             f"where the bot can't trade it. Saved so far: ${self.vault.locked:.2f}")
 
     async def _group(self, mkt):
         shard = mkt.exchange_index
@@ -305,7 +355,7 @@ class KalshiExchange(PaperExchange):
             self._record_fill(mkt, order.side, got, round(price, 4), order.strategy, taker=True, fee=fee)
         return got
 
-    async def place_bid(self, mkt, side, price, shares, strategy="maker", reason="maker bid", ttl=None):
+    async def place_bid(self, mkt, side, price, shares, strategy="maker", reason="maker bid", ttl=None, now=None):
         if time.time() < self.paused_until:
             return None
         self.markets[mkt.ticker] = mkt
@@ -337,6 +387,10 @@ class KalshiExchange(PaperExchange):
     async def cancel(self, oid):
         rid = self.remote.pop(oid, None)
         local = self.orders.get(oid)
+        if rid and local:                       # a fill can land just before the cancel: remember whose order it was
+            self.recent[rid] = (local.get("strategy", "maker"), local.get("reason", ""))
+            if len(self.recent) > 200:
+                self.recent.pop(next(iter(self.recent)))
         if rid and local:
             try:
                 await self.client.cancel(rid, local["mkt"].ticker)
@@ -399,6 +453,8 @@ class KalshiExchange(PaperExchange):
             if local in self.orders:
                 strategy = self.orders[local].get("strategy", strategy)
                 self.fill_reason = self.orders[local].get("reason", "")
+            elif f.get("order_id") in self.recent:              # filled right before we canceled it
+                strategy, self.fill_reason = self.recent[f.get("order_id")]
             self._record_fill(mkt, side, n, round(fill_price(f, side), 4), strategy,
                               taker=bool(f.get("is_taker")), fee=fnum(f.get("fee_cost")))
             if local in self.orders:
@@ -426,6 +482,7 @@ class KalshiExchange(PaperExchange):
         pnl = await super().settle(mkt, winner, official)
         if pnl is not None:
             self.session_pnl += pnl
+            await self._move_to_vault()
         try:
             await self.refresh_balance()
         except KalshiError:
@@ -439,10 +496,16 @@ class KalshiExchange(PaperExchange):
                 "requests": self.client.stats["requests"], "errors": self.client.stats["errors"],
                 "rate_limited": self.client.stats["rate_limited"], "last_error": self.client.stats["last_error"],
                 "clock_skew": round(self.client.clock_skew, 1), "bankroll": config.LIVE_BANKROLL_USD,
-                "session_pnl": round(self.session_pnl, 2), "paused": time.time() < self.paused_until}
+                "session_pnl": round(self.session_pnl, 2), "paused": time.time() < self.paused_until,
+                "vault": round(self.vault.locked, 2), "vault_pending": round(self.vault.pending, 2)}
 
 def _iso_ts(s):
     if not s:
         return time.time()
+    import re
     from datetime import datetime
-    return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    s = s.replace("Z", "+00:00")
+    m = re.match(r"(.*?)\.(\d+)(.*)$", s)              # Kalshi sends 1-9 fraction digits; older Pythons want 6
+    if m:
+        s = f"{m.group(1)}.{(m.group(2) + '000000')[:6]}{m.group(3)}"
+    return datetime.fromisoformat(s).timestamp()

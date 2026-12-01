@@ -24,6 +24,8 @@ TRADE_LOG = os.path.join(HISTORY_DIR, "trades.csv")          # one row per settl
 JOURNAL_FILE = os.path.join(HISTORY_DIR, "journal.csv")      # one row per fill
 ACTIVITY_FILE = os.path.join(HISTORY_DIR, "activity.jsonl")  # everything the bot did, in order
 STATE_FILE = os.path.join(HISTORY_DIR, "paper_state.json")   # paper balance and open positions
+VAULT_FILE = os.path.join(HISTORY_DIR, "vault.json")         # locked profits, per mode (never traded)
+CALIBRATION_FILE = os.path.join(HISTORY_DIR, "calibration.json")   # last measured gap to Kalshi's index
 
 
 def ensure_history():
@@ -46,6 +48,7 @@ API = {"live": "https://api.elections.kalshi.com/trade-api/v2",
        "paper": "https://api.elections.kalshi.com/trade-api/v2"}
 CRYPTO_SHARD = 2           # Kalshi runs crypto markets on exchange shard 2
 QUOTE_TTL_S = 120          # resting bids expire on their own if the bot stops responding
+VAULT_SHARE = 0.5          # share of every winning window's profit locked away for good (bot/vault.py)
 
 
 def api_base(mode):
@@ -75,13 +78,14 @@ FIELDS = [
     ("BLACKOUTS", "08:28-08:36", "Blackout times", "No new trades in these ranges every day. Default skips 8:30 ET US data releases. Add 13:58-14:10 on Fed days.", "Schedule"),
 
     # ---- Entries: the setups
+    ("EARLIEST_ENTRY_MIN", 3, "No new buys before this minute of the window", "Applies to every setup. 3 = nothing is bought in the first 3 minutes; exits still run.", "Entries"),
     ("ENABLE_MOMENTUM", True, "Momentum setup", "Buy the side BTC is clearly favoring, mid-window, after the signal holds steady.", "Entries"),
     ("MOM_START_MIN", 3, "Momentum: earliest minute", "", "Entries"),
-    ("MOM_END_MIN", 11, "Momentum: latest minute", "", "Entries"),
+    ("MOM_END_MIN", 14, "Momentum: latest minute", "", "Entries"),
     ("MOM_Z", 1.0, "Momentum: how clear the lead must be", "In standard deviations of the move still possible. 1.0 = the model gives the side about 84%.", "Entries"),
-    ("MOM_MIN_PRICE", 0.55, "Momentum: lowest price to pay ($)", "", "Entries"),
-    ("MOM_MAX_PRICE", 0.80, "Momentum: highest price to pay ($)", "", "Entries"),
-    ("MOM_CONFIRM_S", 20, "Momentum: signal must hold for (s)", "Waits for confirmation instead of jumping on the first tick.", "Entries"),
+    ("MOM_MIN_PRICE", 0.50, "Momentum: lowest price to pay ($)", "", "Entries"),
+    ("MOM_MAX_PRICE", 0.95, "Momentum: highest price to pay ($)", "", "Entries"),
+    ("MOM_CONFIRM_S", 10, "Momentum: signal must hold for (s)", "Waits for confirmation instead of jumping on the first tick.", "Entries"),
     ("ENTRY_STYLE", "auto", "How entries buy: auto, patient or instant", "patient = post a limit order at the bid and wait (no fee, no spread). instant = take the ask right away (pays the spread and the taker fee). auto = patient, but switches a setup to instant for the day if its bids rarely fill or the price keeps moving against them right after.", "Entries"),
     ("AUTO_MIN_TRIES", 12, "Auto: judge after this many bids", "", "Entries"),
     ("AUTO_MIN_FILL_RATE", 0.25, "Auto: switch if fewer bids than this fill", "0.25 = fewer than 1 in 4.", "Entries"),
@@ -89,7 +93,8 @@ FIELDS = [
     ("ENTRY_WAIT_S", 10, "Patient entry: wait for a fill (s)", "If the order hasn't filled by then it's cancelled.", "Entries"),
     ("ENTRY_MAX_TRIES", 3, "Patient entry: tries per setup per window", "After this many unfilled orders the setup sits out the window.", "Entries"),
     ("ENTRY_FALLBACK_TAKER", False, "Patient entry: buy at the ask if it doesn't fill", "Off = skip the trade instead of paying up.", "Entries"),
-    ("MOM_MIN_EDGE", 0.02, "Momentum: required value ($ per contract)", "Model chance minus price minus fee must be at least this, so it never overpays.", "Entries"),
+    ("MOM_MIN_EDGE", 0.01, "Momentum: required value ($ per contract)", "Model chance minus price minus fee must be at least this, so it never overpays.", "Entries"),
+    ("MOM_MAX_AGAINST_Z", 0.5, "Momentum: allow BTC moving against it by up to (std devs)", "Over the trend look-back. 0 = BTC must be moving the trade's way. 0.5 = a small move against is fine.", "Entries"),
     ("TREND_LOOKBACK_S", 60, "Trend check: look back (s)", "Entries need BTC's recent move to agree with the trade.", "Entries"),
     ("MOM_SPIKE_Z", 3.0, "Momentum: skip after a spike bigger than (std devs)", "Doesn't chase sudden jumps; waits for them to settle.", "Entries"),
     ("ENABLE_LATE_FAV", True, "Late favorite setup", "In the final minutes, buy a strong favorite and hold to settlement.", "Entries"),
@@ -99,6 +104,14 @@ FIELDS = [
     ("LATEFAV_MAX_PRICE", 0.94, "Late favorite: highest price ($)", "Above this the payoff is too small for the risk.", "Entries"),
     ("LATEFAV_Z", 1.5, "Late favorite: how clear the lead must be", "1.5 = the model gives the side about 93%.", "Entries"),
     ("LATEFAV_MAX_AGAINST_Z", 1.0, "Late favorite: skip if BTC is moving against it by (std devs)", "Avoids buying a favorite while the lead is shrinking fast.", "Entries"),
+    ("ENABLE_MIDFAV", False, "Mid favorite setup", "With under 5 minutes left, buy 1 contract of whichever side is priced 65-75¢, once the price has stayed in that range for 10 seconds. Price and time are its only conditions: no model, trend, TA, volatility, spread or depth checks. Held to settlement. Account-level stops still apply.", "Entries"),
+    ("MIDFAV_START_S", 300, "Mid favorite: start at (s left)", "300 = 5 minutes left.", "Entries"),
+    ("MIDFAV_END_S", 20, "Mid favorite: stop at (s left)", "Leaves time for a bid to fill before the window closes.", "Entries"),
+    ("MIDFAV_MIN_PRICE", 0.65, "Mid favorite: lowest price ($)", "", "Entries"),
+    ("MIDFAV_MAX_PRICE", 0.75, "Mid favorite: highest price ($)", "Never pays more than this, even when following a rising bid.", "Entries"),
+    ("MIDFAV_CONFIRM_S", 7, "Mid favorite: price must stay in range for (s)", "If the price leaves the range, the count starts over and any waiting bid is canceled.", "Entries"),
+    ("MIDFAV_CONTRACTS", 1, "Mid favorite: contracts per trade", "", "Entries"),
+    ("MIDFAV_TAKE_PROFIT", 0.98, "Mid favorite: take profit when its side reaches ($, 0 = hold to the end)", "Rests a bid on the other side right after buying (no fee): at 0.98 that's a 2¢ bid, so it closes the moment its side is worth 98¢ or more. Works even with Manage exits off. Mid favorite then sits out the rest of the window.", "Entries"),
     ("ENABLE_FORCED", False, "Forced bet: one bet every window", "Makes the bot's best guess every 15 minutes, even when no setup fires, so you can see its win rate faster. Always held to the end. Shown as 'forced' in the stats, separate from the real setups. In Live this uses real money.", "Entries"),
     ("FORCE_AT_LEFT_S", 300, "Forced bet: place it with this many seconds left", "300 = 5 minutes before the window ends.", "Entries"),
     ("FORCE_SIZE_PCT", 0.02, "Forced bet: size (fraction of account)", "0.02 = 2%. At least 1 contract.", "Entries"),
@@ -117,9 +130,17 @@ FIELDS = [
     ("BUY_MIN_PRICE", 0.15, "Market maker / lag: never buy below ($)", "", "Filters"),
     ("BUY_MAX_PRICE", 0.85, "Market maker / lag: never buy above ($)", "", "Filters"),
 
+    # ---- Technical analysis: computed from the bot's own BTC prices
+    ("TA_ENABLE", True, "Skip buys when BTC looks overextended", "After a big run or an extreme RSI, expect some pullback and don't buy in the direction of the run.", "Technical"),
+    ("TA_LOOKBACK_MIN", 5, "Run: look back (minutes)", "", "Technical"),
+    ("TA_MAX_RUN_Z", 2.5, "Run: skip after a move bigger than (std devs, 0 = off)", "2.5 = a move over the look-back that big happens roughly 1 time in 80.", "Technical"),
+    ("TA_RSI_LIMIT", 75, "RSI: skip Up above / Down below 100 minus (0 = off)", "14-period RSI on 1-minute closes. 75 = skip Up when RSI is over 75, Down when under 25.", "Technical"),
+    ("TA_APPLY_LATEFAV", False, "Also apply to late-favorite trades", "Off = only momentum is filtered. A late favorite usually got there by running, so this filter would block most of them.", "Technical"),
+
     # ---- Exits
     ("ENABLE_EXITS", True, "Manage exits", "Close positions early on take-profit, stop-loss or trailing stop by buying the other side, which locks the result.", "Exits"),
     ("TAKE_PROFIT", 0.10, "Take profit at (+$ per contract)", "", "Exits"),
+    ("EXIT_MAKER_TP", True, "Take profit with a resting bid (no fee)", "Right after a buy, rests a bid on the other side at the price that locks in the take-profit, instead of paying the ask once it's reached. Makers pay no fee and no spread, about 2¢ a contract saved. Stop-loss, trailing and time stops still buy at the ask.", "Exits"),
     ("STOP_LOSS", 0.12, "Stop loss at (-$ per contract)", "", "Exits"),
     ("TRAIL_STOP", 0.06, "Trailing stop ($, 0 = off)", "After a gain of at least this much, exit if it gives back this much from its best.", "Exits"),
     ("TIME_STOP_S", 240, "Time stop (s, 0 = off)", "Close a momentum trade that still isn't in profit after this long.", "Exits"),
@@ -129,6 +150,7 @@ FIELDS = [
     # ---- Discipline & risk
     ("SIZING_MODE", "fixed", "Position sizing", "fixed = same % every trade. vol = smaller when BTC is wild. kelly = bigger when the edge looks bigger.", "Discipline"),
     ("RISK_PER_TRADE_PCT", 0.05, "Max per trade (share of account)", "0.05 = no single order uses more than 5% of the account.", "Discipline"),
+    ("MIN_ONE_CONTRACT", True, "Always allow at least 1 contract", "On a small account the per-trade share can be less than one contract costs (5% of $10 is 50¢). On: buy 1 contract anyway, as long as it fits the per-window cap and your cash.", "Discipline"),
     ("MAX_WINDOW_PCT", 0.15, "Max per 15-min window (share of account)", "", "Discipline"),
     ("MAX_TRADES_PER_WINDOW", 2, "Max new entries per window", "", "Discipline"),
     ("MAX_ENTRIES_PER_SETUP", 1, "Max entries per setup per window", "1 = each setup fires once per window, no adding to the same bet", "Discipline"),

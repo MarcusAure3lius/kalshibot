@@ -184,6 +184,8 @@ class Bot:
             self.fees = FeeSchedule()
         self.status = "Watching the market. Press Start to trade."
         self.event("info", "Connected to market data")
+        if self.feed.restored:
+            self.event("info", f"Reusing the last price-feed calibration (gap ${self.feed.basis:+.2f}), so trading can start now")
         asyncio.create_task(self._settle_restored())
         await asyncio.gather(self.feed.run(), self._sample_loop(), self._market_loop(),
                              self._book_loop(), self._trades_loop(), self._trade_loop())
@@ -311,6 +313,7 @@ class Bot:
         if self.trading or self.ex_mode != "paper":
             return False
         self.ex = PaperExchange(self.event)
+        self.ex.vault.reset()                              # paper vault only; live and demo are untouched
         self.risk = RiskManager(self.ex.balance, self.event)
         self.engine.ex, self.engine.risk = self.ex, self.risk
         self.start_balance = self.ex.balance
@@ -404,7 +407,7 @@ class Bot:
                         last_sync = now
                 else:
                     self.engine.estimate(now, raw, books) if now < m.close else None
-                self.engine.scan(now, raw, books, self.trading and self.feed.calibrated)
+                self.engine.scan(now, raw, books, self.trading)
             except Exception as e:
                 self.event("warn", f"Engine error: {e}")
             if now - last_tick >= 1:
@@ -433,7 +436,7 @@ class Bot:
                 if pnl is None:
                     self.event("settle", f"{mkt.ticker} settled {winner.title()}{off}. No position.")
                 else:
-                    self.risk.record(pnl, self.ex.balance)
+                    self.risk.record(pnl, self.ex.balance + self.ex.vault.locked)   # locked profit still counts as yours
                     self.rules.record_window(pnl, self.risk.account)
                     if self.ex.settled:
                         self.journal.on_settle(self.ex.settled[-1])
@@ -480,7 +483,7 @@ class Bot:
         marks = 0.0
         for p in self.ex.positions.values():
             marks += sum(p.cost.values())                 # value open positions at cost
-        return self.ex.balance + marks
+        return self.ex.balance + marks + self.ex.vault.locked
 
     def _status_text(self):
         if self.trading and not self.feed.calibrated:
@@ -534,7 +537,8 @@ class Bot:
             "account": {"balance": round(self.ex.balance, 2), "equity": round(self._equity_now(), 2),
                         "start": self.start_balance, "today": round(self.risk.day_pnl, 2),
                         "windows": len(traded), "wins": sum(1 for r in traded if r["pnl"] > 0),
-                        "pnl": round(sum(r["pnl"] for r in traded), 2), "live": self.ex.live},
+                        "pnl": round(sum(r["pnl"] for r in traded), 2), "live": self.ex.live,
+                        "vault": round(self.ex.vault.locked, 2), "vault_pending": round(self.ex.vault.pending, 2)},
             "events": list(self.events)[:60],
             "live": self.ex.live_status(),
             "rules": rules,

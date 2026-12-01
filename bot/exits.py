@@ -11,11 +11,20 @@ from bot.strategies import TakerOrder
 
 
 def entry_strategy(pos, side):
-    """Which setup opened this side (largest non-exit share count)."""
+    """Which setup the still-open part of this side belongs to: each setup's contracts on `side`
+    minus the contracts its own exits bought on the other side. Largest remainder wins."""
+    other = "down" if side == "up" else "up"
+    closed = {}
+    for (strat, s), shares in pos.side_strategy.items():
+        if s == other and strat.startswith("exit") and ":" in strat:
+            owner = strat.split(":", 1)[1]
+            closed[owner] = closed.get(owner, 0.0) + shares
     best, n = "", 0.0
     for (strat, s), shares in pos.side_strategy.items():
-        if s == side and not strat.startswith("exit") and shares > n:
-            best, n = strat, shares
+        if s == side and not strat.startswith("exit"):
+            left = shares - closed.get(strat, 0.0)
+            if left > n + 1e-9:
+                best, n = strat, left
     return best
 
 
@@ -42,8 +51,9 @@ class ExitManager:
         avg = pos.cost[side] / pos.shares[side]
         return open_n, 1 - opp_ask - fees.per_share(opp_ask) - avg
 
-    def check(self, now, mkt, pos, books, seconds_left):
-        """Return exit orders (buying the opposite side) for any lot that hit a rule."""
+    def check(self, now, mkt, pos, books, seconds_left, resting_tp=()):
+        """Return exit orders (buying the opposite side) for any lot that hit a rule.
+        resting_tp: sides whose take-profit is already a resting bid, so the taker version is skipped."""
         if not config.ENABLE_EXITS or seconds_left < config.EXITS_STOP_S:
             return []
         out = []
@@ -56,13 +66,13 @@ class ExitManager:
                 continue
             self.opened.setdefault(key, now)
             strat = entry_strategy(pos, side)
-            if (strat == "latefav" and not config.EXIT_LATE_FAV) or strat == "forced":
+            if (strat == "latefav" and not config.EXIT_LATE_FAV) or strat in ("forced", "midfav"):
                 continue                                  # held to settlement
             peak = max(self.peak.get(key, per), per)
             self.peak[key] = peak
             reason = None
             if per >= config.TAKE_PROFIT:
-                reason = "take-profit"
+                reason = None if side in resting_tp else "take-profit"
             elif per <= -config.STOP_LOSS:
                 reason = "stop-loss"
             elif config.TRAIL_STOP and peak >= config.TRAIL_STOP and peak - per >= config.TRAIL_STOP:

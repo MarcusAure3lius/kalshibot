@@ -62,6 +62,23 @@ starts a fresh paper balance but keeps the history. Settings > Account > Trade h
 button that opens the folder. Older versions kept trades.csv in the bot's folder; the first
 start copies it over.
 
+## Profit vault: half of every win is locked away
+
+Every time a window settles with a profit, the bot locks **50% of that profit** for good.
+Locked money is never traded: every limit and every trade size is worked out from what's left.
+
+- **Paper:** the locked money is set aside inside the paper account.
+- **Demo and Live:** the locked money is moved out of Kalshi's crypto balance (the only money
+  the bot can trade) into your main Kalshi balance, which API orders can't use. If a move
+  fails, the amount stays locked and the bot tries again after the next window.
+- Losses never take anything out of the vault.
+- The record is kept in `vault.json` in your history folder, so it survives restarts and
+  updates. There's no unlock button. RESET PAPER clears only the paper vault.
+- The share is `VAULT_SHARE` in `config.py` (0.5).
+
+The Account panel shows how much is saved, and `trades.csv` has a `locked` and `vault` column
+for every window.
+
 ## Money safety
 
 kalbot **cannot deposit from or withdraw to your bank or card**. It has no code for it, and every
@@ -146,16 +163,31 @@ Every half second the bot runs the same checklist, in this order:
    Closing early on Kalshi means buying the other side (1 Up + 1 Down always pays $1), so
    the result is locked in whatever BTC does next.
    - Take profit at +10¢ per contract, stop loss at −12¢, trailing stop 6¢ from the best.
+   - The take-profit is a resting bid on the other side, placed right after the buy at the
+     price that locks in +10¢. It fills as a maker: no fee, no spread. The stops still buy at
+     the ask, and pull the take-profit bid first.
    - Time stop: a momentum trade still not in profit after 4 minutes is closed.
    - No exits in the last 45 seconds; the bot lets those settle.
    - Late-favorite positions are held to settlement unless you turn their exits on.
 2. **Setups.** Two are on by default, each with its own time slot and price band:
-   - **Momentum** (minutes 3 to 11): BTC is clearly on one side of the target (about one
-     standard deviation of the remaining move) and that side costs 55-80¢. The signal
-     has to hold for 20 seconds before it buys, so one tick doesn't trigger it.
+   - **Nothing is bought before minute 3** of a window, by any setup ("No new buys before
+     this minute" in Settings > Entries). Exits still run the whole time.
+   - **Momentum** (minutes 3 to 14): BTC is clearly on one side of the target (about one
+     standard deviation of the remaining move) and that side costs 50-95¢. The signal
+     has to hold for 10 seconds before it buys, so one tick doesn't trigger it.
+   - **Technical analysis** (Settings > Technical): momentum skips buying when BTC looks
+     overextended in that direction: a run of more than 2.5 standard deviations over the
+     last 5 minutes, or a 1-minute RSI above 75 (for Up) or below 25 (for Down). It's
+     computed from the bot's own live prices, nothing extra is downloaded.
    - **Late favorite** (last 3 minutes, not the final 20 seconds): a side priced 80-94¢
      that the model agrees with strongly.
-   - Both also check BTC's last 60 seconds: momentum needs the move to agree with it and
+   - **Mid favorite** (off by default, Settings > Entries): with under 5 minutes left, buy
+     1 contract of whichever side is priced 65-75¢, once the price has stayed in that range
+     for 7 seconds. If it leaves the range, the count starts over and any waiting bid is
+     canceled. Price and time are its only conditions (no model, trend, TA, volatility,
+     spread or depth checks) and it never pays over 75¢. It takes profit once its side is worth
+     98¢ (a resting 2¢ bid on the other side, no fee), then sits out the rest of the window.
+   - Momentum and late favorite also check BTC's last 60 seconds: momentum needs the move to agree with it and
      skips sudden spikes; late favorite stands aside if the lead is shrinking fast.
      Momentum also needs the price to be worth it after the fee.
    - Off by default: maker quoting, lag and final-minute lock-in.
@@ -188,7 +220,9 @@ Every half second the bot runs the same checklist, in this order:
      switches to buying at the ask for the rest of the day and tries bidding again tomorrow.
      The "How each setup is doing" panel shows the score and any switch.
 4. **Size.** Fixed (5% of the account), volatility-scaled (smaller when BTC is wild) or
-   fractional Kelly, never above 5% per trade or 15% per window. Every order has a price
+   fractional Kelly, never above 5% per trade or 15% per window. On a small account where 5%
+   is less than one contract, it buys 1 contract if that fits the window cap and your cash
+   ("Always allow at least 1 contract" in Settings > Discipline). Every order has a price
    limit 1¢ above the ask, so it never chases.
 5. **Journal.** Every fill is written to `journal.csv` with its reason, markouts and result.
 
@@ -212,6 +246,7 @@ bot/exits.py                take profit, stop loss, trailing stop
 bot/journal.py              per-fill journal, markouts, performance stats
 bot/model.py                probability model for 60-second-average settlement
 bot/strategies.py           momentum, late favorite, maker, lag, sizing modes
+bot/ta.py                   technical analysis: recent run size and RSI (overextended filter)
 bot/kalshi.py               Kalshi API v2 (markets, book, V2 orders, signing, rate limits)
 bot/feeds.py                Coinbase/Kraken/Bitstamp median + BRTI calibration
 bot/exchange.py             paper fills and real Kalshi orders
@@ -237,7 +272,7 @@ python backtest.py
 
 - Paper fills for taker orders use the real Kalshi book at that moment, so they're close to
   live, but a live order can still miss if the book moves first.
-- Paper maker fills (if you turn the maker on) are an estimate: a bid fills when Kalshi prints a trade below it,
+- Paper bids fill in whole contracts, like live orders. Paper maker fills are an estimate: a bid fills when Kalshi prints a trade below it,
   plus a share of trades printed exactly at it ("Paper: share of at-price trades").
   Real queue position can be worse, so expect live results to trail paper.
 - The book is checked every half second over Kalshi's public API. Professional market

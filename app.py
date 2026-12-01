@@ -38,6 +38,15 @@ async def update_check(_=None):
     return web.json_response(UPDATE) if _ is not None else None
 
 
+async def restart(_):
+    """Reload the bot's code without touching the black window: start.bat relaunches on exit code 3."""
+    if bot.trading:
+        return web.json_response({"ok": False, "error": "Press STOP first."})
+    print("\n  Restarting to load the newest code...\n")
+    asyncio.get_event_loop().call_later(1.0, os._exit, 3)
+    return web.json_response({"ok": True, "restarting": True})
+
+
 async def update_apply(_):
     if bot.trading:
         return web.json_response({"ok": False, "error": "Press STOP first. Updates never install while the bot is trading."})
@@ -263,7 +272,7 @@ def main():
         sys.exit(1)
     app = web.Application()
     app.add_routes([web.get("/", index), web.get("/safety", safety_page), web.get("/api/safety", safety), web.get("/api/state", state), web.get("/ws", ws_handler),
-                    web.post("/api/start", start), web.post("/api/stop", stop),
+                    web.post("/api/start", start), web.post("/api/stop", stop), web.post("/api/restart", restart),
                     web.get("/api/settings", get_settings), web.post("/api/settings", post_settings),
                     web.post("/api/keys", post_keys), web.post("/api/reset-paper", reset_paper),
                     web.post("/api/live/check", live_check), web.post("/api/live/test-order", live_test_order),

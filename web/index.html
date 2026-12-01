@@ -112,6 +112,14 @@ canvas{display:block;width:100%}
 .chance .cl b{font-size:15px}
 /* setups */
 .setups{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.picks{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px 0}
+.pick{font:inherit;font-size:12px;font-weight:700;letter-spacing:.04em;padding:6px 12px;border-radius:5px;cursor:pointer;
+  background:var(--panel2);color:var(--muted);border:1px solid var(--line);transition:box-shadow .2s,border-color .2s,color .2s}
+.pick:hover{color:var(--text,#fff)}
+.pick[aria-pressed=true]{color:var(--up);border-color:var(--up);box-shadow:0 0 0 1px var(--up),0 0 12px #14E58E66}
+.pick[aria-pressed=true]::before{content:"✓ "}
+.picks .mut{font-size:11px}
+.setup.picked{border-color:var(--up);box-shadow:0 0 0 1px #14E58E99,0 0 14px #14E58E44}
 .setup{border:1px solid var(--line);border-radius:5px;padding:9px 10px;background:var(--panel2)}
 .setup h5{margin:0 0 2px;font-size:12.5px;display:flex;gap:8px;align-items:center}
 .setup h5 .st{margin-left:auto;font-size:10px;letter-spacing:.08em;padding:1px 6px;border-radius:2px;color:var(--muted);border:1px solid var(--line)}
@@ -436,6 +444,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
   <section class="p c-setups">
     <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>WHAT THE BOT IS CHECKING<span class="r" id="rulesTxt">–</span></div>
+    <div class="picks" id="picks"></div>
     <div class="pb setups" id="setups"></div>
   </section>
 
@@ -602,12 +611,32 @@ const PRESETS = {
   careful: {RISK_PER_TRADE_PCT: .02, MAX_WINDOW_PCT: .06, MAX_TRADES_PER_WINDOW: 1, MAX_TRADES_PER_DAY: 15, MAX_LOSS_STREAK: 2, COOLDOWN_MIN: 60,
             DAILY_LOSS_PCT: .08, DAILY_PROFIT_LOCK_PCT: .06, WEEKLY_LOSS_PCT: .15, MOM_Z: 1.3, MOM_CONFIRM_S: 30, STOP_LOSS: .10, SIZING_MODE: "vol"},
   balanced: {RISK_PER_TRADE_PCT: .05, MAX_WINDOW_PCT: .15, MAX_TRADES_PER_WINDOW: 2, MAX_TRADES_PER_DAY: 30, MAX_LOSS_STREAK: 3, COOLDOWN_MIN: 30,
-            DAILY_LOSS_PCT: .20, DAILY_PROFIT_LOCK_PCT: .10, WEEKLY_LOSS_PCT: .30, MOM_Z: 1.0, MOM_CONFIRM_S: 20, STOP_LOSS: .12, SIZING_MODE: "fixed"},
+            DAILY_LOSS_PCT: .20, DAILY_PROFIT_LOCK_PCT: .10, WEEKLY_LOSS_PCT: .30, MOM_Z: 1.0, MOM_CONFIRM_S: 10, STOP_LOSS: .12, SIZING_MODE: "fixed"},
   bold: {RISK_PER_TRADE_PCT: .05, MAX_WINDOW_PCT: .25, MAX_TRADES_PER_WINDOW: 3, MAX_TRADES_PER_DAY: 50, MAX_LOSS_STREAK: 4, COOLDOWN_MIN: 15,
             DAILY_LOSS_PCT: .30, DAILY_PROFIT_LOCK_PCT: .20, WEEKLY_LOSS_PCT: .40, MOM_Z: .8, MOM_CONFIRM_S: 10, STOP_LOSS: .15, SIZING_MODE: "fixed"},
 };
 let tab = store.get("tab", "Account"), draft = {};
-async function loadSettings(){ settings = await fetch("/api/settings").then(r => r.json()); draft = {}; buildSettings(); renderModes(); renderForce(); }
+async function loadSettings(){ settings = await fetch("/api/settings").then(r => r.json()); draft = {}; buildSettings(); renderModes(); renderForce(); renderPicks(); }
+
+/* ---------- pick which setups trade (green glow = picked) ---------- */
+const PICKS = [["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late favorite", "ENABLE_LATE_FAV"],
+               ["midfav", "Mid favorite", "ENABLE_MIDFAV"]];
+const isPicked = key => { const p = PICKS.find(x => x[0] === key); return !!(p && settings && settings.values[p[2]]); };
+function renderPicks(){
+  if (!settings) return;
+  $("picks").html = PICKS.map(([k, n, f]) =>
+    `<button class="pick" data-k="${k}" aria-pressed="${!!settings.values[f]}">${n}</button>`).join("")
+    + `<span class="mut">click to pick which setups trade</span>`;
+}
+$("picks").addEventListener("click", async e => {
+  const b = e.target.closest(".pick"); if (!b || !settings) return;
+  const p = PICKS.find(x => x[0] === b.dataset.k), on = !settings.values[p[2]];
+  const r = await postSettings({[p[2]]: on});
+  if (!r.ok) return toast("Couldn't change it", r.error || "", "bad");
+  settings.values = r.values; renderPicks(); renderSetups(); buildSettings();
+  const n = PICKS.filter(x => settings.values[x[2]]).length;
+  toast(`${p[1]} ${on ? "picked" : "off"}`, n ? `${n} of 3 setups picked.` : "No setups picked: the bot won't buy anything until you pick one.", n ? "good" : "bad");
+});
 const postSettings = v => fetch("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(v)}).then(r => r.json());
 const valueOf = n => n in draft ? draft[n] : settings.values[n];
 function buildSettings(){
@@ -742,9 +771,19 @@ function openDrawer(o){
 $("openSettings").onclick = () => openDrawer(true);
 $("closeSettings").onclick = $("scrim").onclick = () => openDrawer(false);
 document.addEventListener("keydown", e => { if (e.key === "Escape") openDrawer(false); });
+/* F = full screen on/off (not while typing in a box) */
+document.addEventListener("keydown", e => {
+  if (e.key !== "f" && e.key !== "F") return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+  const t = e.target;
+  if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  e.preventDefault();
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  else document.documentElement.requestFullscreen().catch(() => toast("Full screen not available", "Your browser blocked it. Try F11.", "bad"));
+});
 loadSettings();
 
-const GROUPS = {trades: ["fill", "exit", "settle"], results: ["settle"], alerts: ["warn", "halt", "stop", "start", "pause", "block"]};
+const GROUPS = {trades: ["fill", "exit", "settle", "vault"], results: ["settle", "vault"], alerts: ["warn", "halt", "stop", "start", "pause", "block"]};
 document.querySelectorAll(".c-profit .periods button").forEach(b => { b.setAttribute("aria-pressed", b.dataset.p === period);
   b.onclick = () => { period = b.dataset.p; store.set("period", period); document.querySelectorAll(".c-profit .periods button").forEach(x => x.setAttribute("aria-pressed", x === b)); S && renderProfit(); }; });
 document.querySelectorAll("#rangeBtns button").forEach(b => { b.setAttribute("aria-pressed", b.dataset.r === range);
@@ -804,9 +843,11 @@ function render(){
 function renderAccount(a, L){
   $("acctLabel").text = L ? `KALSHI ${S.mode.toUpperCase()}` : "PAPER MONEY";
   $("acctBal").text = money(a.equity);
-  const inBets = Math.max(0, a.equity - a.balance);
-  $("acctSub").html = L ? `Kalshi crypto cash <b>${money(L.cash_crypto)}</b> · in bets <b>${money(inBets)}</b>`
-    : `Cash <b>${money(a.balance)}</b> · in bets <b>${money(inBets)}</b> · started <b>${money(a.start)}</b>`;
+  const vault = a.vault || 0;
+  const inBets = Math.max(0, a.equity - a.balance - vault);
+  const saved = ` · saved <b>${money(vault)}</b> (locked)` + (a.vault_pending > 0 ? `, ${money(a.vault_pending)} waiting to move` : "");
+  $("acctSub").html = (L ? `Kalshi crypto cash <b>${money(L.cash_crypto)}</b> · in bets <b>${money(inBets)}</b>`
+    : `Cash <b>${money(a.balance)}</b> · in bets <b>${money(inBets)}</b> · started <b>${money(a.start)}</b>`) + saved;
   $("acctLimits").html = `Max <b>${money(S.limits.trade)}</b> a trade · <b>${money(S.limits.window)}</b> a window`;
 }
 
@@ -884,7 +925,7 @@ function renderSetups(){
   const L = S.setups || [];
   if (!L.length) { $("setups").html = `<div class="mut">Checklists appear once the window has prices.</div>`; return; }
   const label = {pending: "ORDER PLACED", go: "BUY", confirming: "CONFIRMING", blocked: "BLOCKED", in: "BOUGHT", watching: "WATCHING", closed: "CLOSED", off: "OFF"};
-  $("setups").html = L.map(x => `<div class="setup" data-state="${x.state}">
+  $("setups").html = L.map(x => `<div class="setup${isPicked(x.key) ? " picked" : ""}" data-state="${x.state}">
       <h5>${esc(x.name)}${x.side ? ` <span class="${x.side === "up" ? "pos" : "neg"}">${x.side.toUpperCase()}</span>` : ""}<span class="st">${label[x.state]}</span></h5>
       <div class="why">${esc(x.detail)}</div>
       <ul>${x.checks.map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
