@@ -171,7 +171,7 @@ Every half second the bot runs the same checklist, in this order:
    - Time stop: a momentum trade still not in profit after 4 minutes is closed.
    - No exits in the last 45 seconds; the bot lets those settle.
    - Late-favorite positions are held to settlement unless you turn their exits on.
-   - **Hard stop** (on by default, Settings > Exits): if a side you hold falls below 10¢, the
+   - **Hard stop** (on by default, Settings > Exits): if a side you hold falls below 5¢, the
      bot sells right away by buying the other side at the ask. It works for every setup, even
      with "Manage exits" off, up to the final seconds, and pulls any take-profit bid first.
 2. **Setups.** Two are on by default, each with its own time slot and price band:

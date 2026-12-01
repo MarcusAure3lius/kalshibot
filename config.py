@@ -144,7 +144,7 @@ FIELDS = [
     ("STOP_LOSS", 0.12, "Stop loss at (-$ per contract)", "", "Exits"),
     ("TRAIL_STOP", 0.06, "Trailing stop ($, 0 = off)", "After a gain of at least this much, exit if it gives back this much from its best.", "Exits"),
     ("TIME_STOP_S", 240, "Time stop (s, 0 = off)", "Close a momentum trade that still isn't in profit after this long.", "Exits"),
-    ("HARD_STOP_PRICE", 0.10, "Hard stop: sell if a position falls below ($, 0 = off)", "Works even with Manage exits off, for every setup, up to the final seconds. 0.10 = the moment a side you hold is worth under 10¢, buy the other side at the ask to close it.", "Exits"),
+    ("HARD_STOP_PRICE", 0.05, "Hard stop: sell if a position falls below ($, 0 = off)", "Works even with Manage exits off, for every setup, up to the final seconds. 0.05 = the moment a side you hold is worth under 5¢, buy the other side at the ask to close it.", "Exits"),
     ("EXITS_STOP_S", 45, "Stop managing exits at (s left)", "In the settlement minute, holding is usually better than paying to exit.", "Exits"),
     ("EXIT_LATE_FAV", False, "Apply exits to late-favorite trades", "Off = late favorites are held to settlement.", "Exits"),
 
