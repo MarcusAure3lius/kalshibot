@@ -134,6 +134,15 @@ canvas{display:block;width:100%}
 .setup[data-state=in] .st{color:var(--cyan);border-color:var(--cyan)}
 .setup[data-state=blocked] .st{color:var(--down);border-color:var(--down)}
 .setup[data-state=off],.setup[data-state=closed]{opacity:.6}
+/* crowd flow */
+.flow{flex:0 0 auto;border-bottom:1px solid var(--line2)}
+.flow .fk{font-size:11px;color:var(--muted);letter-spacing:.06em;margin-bottom:6px}
+.fbar{display:flex;height:16px;border-radius:3px;overflow:hidden;background:var(--panel2)}
+.fbar div{transition:width .5s ease}
+.fbar .fu{background:var(--up)} .fbar .fd{background:var(--down)}
+.flow .fl{display:flex;justify-content:space-between;font-size:12px;margin-top:4px}
+.flow .fl b{font-weight:700}
+#flowChart{height:70px;margin-top:8px}
 /* tape */
 .tapebox{max-height:300px;overflow:auto}
 .tp-new{animation:tpnew 1.2s ease}
@@ -450,6 +459,13 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
   <section class="p c-tape">
     <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>LIVE KALSHI TRADES<span class="r" id="tapeTxt">real traders, this window</span></div>
+    <div class="pb flow num">
+      <div class="fk">WHO'S BUYING THIS WINDOW <span class="fnt">(money spent on each side)</span></div>
+      <div class="fbar"><div class="fu" id="flowUp"></div><div class="fd" id="flowDn"></div></div>
+      <div class="fl"><span class="pos" id="flowUpT">UP –</span><span class="neg" id="flowDnT">DOWN –</span></div>
+      <canvas id="flowChart" aria-label="Money buying Up (above the line) and Down (below) for each minute of this window"></canvas>
+      <div class="fl fnt"><span>minute 0</span><span>each bar = one minute · green up, red down</span><span>15</span></div>
+    </div>
     <div class="pb tapebox"><table class="blot num" id="tapeTbl"></table></div>
   </section>
 
@@ -834,7 +850,7 @@ function render(){
 
   if (w) { renderOdds(w); drawRadar(w, left, clockTxt, d); }
   drawBtc();
-  renderTapeTbl(); renderBlotter(); renderRules(); renderPerf(); renderSystem(); renderSettled();
+  renderFlow(); renderTapeTbl(); renderBlotter(); renderRules(); renderPerf(); renderSystem(); renderSettled();
   const sig = S.setups && S.setups.find(x => x.state === "go");
   document.title = `${sig ? "▲ BUY " + sig.side.toUpperCase() + " " : ""}${S.trading ? "●" : "○"} ${clockTxt} | kalbot`;
   favicon(sig ? C.up : S.trading ? (S.mode === "live" ? C.down : C.cyan) : C.faint);
@@ -964,6 +980,28 @@ function renderOdds(w){
   $("rMkt").style.display = has ? "" : "none";
   if (has) { $("rMkt").style.left = `calc(${up.bid * 100}% - 2px)`; $("rMkt").style.width = `calc(${(up.ask - up.bid) * 100}% + 4px)`; }
   $("rMe").style.display = p == null ? "none" : ""; if (p != null) $("rMe").style.left = (p * 100) + "%";
+}
+
+const kusd = v => v >= 1e6 ? "$" + (v / 1e6).toFixed(1) + "M" : v >= 1e4 ? "$" + (v / 1e3).toFixed(0) + "k" : v >= 1e3 ? "$" + (v / 1e3).toFixed(1) + "k" : "$" + Math.round(v);
+function renderFlow(){
+  const F = S.flow; if (!F) return;
+  const tot = F.up + F.down, up = tot ? F.up / tot : .5;
+  $("flowUp").style.width = (up * 100) + "%"; $("flowDn").style.width = ((1 - up) * 100) + "%";
+  $("flowUpT").html = tot ? `UP <b>${Math.round(up * 100)}%</b> · ${kusd(F.up)} · ${F.up_n.toLocaleString()} trades` : "UP –";
+  $("flowDnT").html = tot ? `${F.down_n.toLocaleString()} trades · ${kusd(F.down)} · <b>${Math.round((1 - up) * 100)}%</b> DOWN` : "DOWN –";
+  const key = JSON.stringify(F.minutes); const cv = $("flowChart");
+  if (cv._k === key && cv._w === cv.clientWidth) return; cv._k = key; cv._w = cv.clientWidth;
+  const [c, W, H] = setup(cv), mid = H / 2, n = 15, bw = W / n, max = Math.max(1, ...F.minutes.flat());
+  const cur = S.window ? Math.floor((S.now - S.window.open) / 60) : -1;
+  c.strokeStyle = C.line; c.beginPath(); c.moveTo(0, mid + .5); c.lineTo(W, mid + .5); c.stroke();
+  F.minutes.forEach(([u, d], i) => {
+    const x = i * bw + bw * .15, w = bw * .7, hu = u / max * (mid - 2), hd = d / max * (mid - 2);
+    c.globalAlpha = i === cur ? 1 : .8;
+    c.fillStyle = C.up; c.fillRect(x, mid - hu, w, hu);
+    c.fillStyle = C.down; c.fillRect(x, mid + 1, w, hd);
+  });
+  c.globalAlpha = 1;
+  if (cur >= 0 && cur < n) { c.strokeStyle = C.amber; c.strokeRect(cur * bw + 1.5, 1.5, bw - 3, H - 3); }
 }
 
 function renderTapeTbl(){

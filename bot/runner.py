@@ -44,6 +44,7 @@ class Bot:
         self.equity = collections.deque(maxlen=500)
         self.btc_hist = collections.deque(maxlen=1440)    # (t, price) every 10s = 4 hours
         self.tape = collections.deque(maxlen=40)          # recent real Kalshi trades in this window
+        self.flow = self._new_flow()                       # $ bought Up vs Down this window, per minute
         self.start_balance = self.ex.balance
         self.seen_trades = collections.deque(maxlen=3000)
         self._seen = set()
@@ -344,6 +345,7 @@ class Bot:
                         self.rec.market(new)
                         self.path.clear()
                         self.tape.clear()
+                        self.flow = self._new_flow()
                         self.books = None
                         if old:
                             asyncio.create_task(self._settle(old))
@@ -373,7 +375,10 @@ class Bot:
             m = self.engine.mkt
             if m:
                 try:
-                    trades = await self.data.trades_since(m.ticker, time.time() - 30)
+                    first = m.ticker != getattr(self, "_flow_ticker", None)   # catch up on the whole window once
+                    trades = await self.data.trades_since(m.ticker, m.open if first else time.time() - 30,
+                                                          pages=10 if first else 1)
+                    self._flow_ticker = m.ticker
                     for t in reversed(trades):                 # oldest first
                         tid = t.get("trade_id")
                         if tid in self._seen:
@@ -447,6 +452,10 @@ class Bot:
             await asyncio.sleep(15)
         self.event("warn", f"{mkt.ticker} not settled after 30 min")
 
+    @staticmethod
+    def _new_flow():
+        return {"up": 0.0, "down": 0.0, "up_n": 0, "down_n": 0, "minutes": [[0.0, 0.0] for _ in range(15)]}
+
     def _tape_add(self, t):
         """Real Kalshi trades for the dashboard: who bought which side, how many, at what price."""
         try:
@@ -454,8 +463,15 @@ class Bot:
             price = float(t["yes_price_dollars"] if side == "up" else t["no_price_dollars"])
             size = float(t.get("count_fp") or t.get("count") or 0)
             from bot.exchange import _iso_ts
-            self.tape.appendleft({"t": _iso_ts(t.get("created_time")), "side": side, "price": price,
-                                  "size": size, "usd": round(size * price, 2)})
+            when = _iso_ts(t.get("created_time"))
+            self.tape.appendleft({"t": when, "side": side, "price": price, "size": size, "usd": round(size * price, 2)})
+            m = self.engine.mkt
+            if m and t.get("ticker") == m.ticker:
+                usd = size * price
+                self.flow[side] += usd
+                self.flow[side + "_n"] += 1
+                i = min(14, max(0, int((when - m.open) // 60)))
+                self.flow["minutes"][i][0 if side == "up" else 1] += usd
         except (KeyError, ValueError, TypeError):
             pass
 
@@ -551,6 +567,9 @@ class Bot:
             "position": self._position(m, b),
             "last_action": self.engine.last_action,
             "tape": list(self.tape)[:25],
+            "flow": {"up": round(self.flow["up"], 2), "down": round(self.flow["down"], 2),
+                     "up_n": self.flow["up_n"], "down_n": self.flow["down_n"],
+                     "minutes": [[round(a, 2), round(b, 2)] for a, b in self.flow["minutes"]]},
             "light": light,
             "history_dir": config.HISTORY_DIR,
         }
