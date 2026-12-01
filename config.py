@@ -69,7 +69,9 @@ FIELDS = [
     ("PAPER_MAX_TRADES_PER_WINDOW", 4, "Paper: max entries per window", "Paper only, when nonstop is on. Lets several trades be open at once.", "Account"),
     ("KALSHI_KEY_ID", "", "Kalshi API key ID", "From kalshi.com > Account > API keys. Only needed for demo or live.", "Account"),
     ("AUTO_UPDATE", True, "Update automatically when started", "Gets the newest version each time you run start.bat. Your key, settings and history are kept.", "Account"),
+    ("AUTO_UPDATE_LIVE", True, "Install updates while running", "Checks for a new version every 15 minutes. When one exists, it waits until nothing is open or resting, runs the new version's tests on the download, installs it, restarts itself and resumes trading. Anything merged into the update branch ends up running, so keep that branch protected.", "Account"),
     ("UPDATE_REPO", "", "Update source (GitHub owner/repo)", "Leave blank to use the one that came with the bot.", "Account"),
+    ("GITHUB_TOKEN", "", "GitHub token (only for a private update repo)", "A fine-grained token with read-only Contents access to just this repo. Kept in settings.json on this computer only.", "Account"),
     ("API_TIER", "basic", "Kalshi API tier", "basic, advanced or premier. Sets how fast the bot may send requests.", "Account"),
 
     # ---- Schedule: when the bot is allowed to open new trades (your computer's local time)
@@ -240,7 +242,8 @@ def load():
 
 def schema():
     return [{"name": n, "default": d, "label": l, "help": h, "group": g,
-             "type": "bool" if isinstance(d, bool) else "number" if isinstance(d, (int, float)) else "text"}
+             "type": "bool" if isinstance(d, bool) else "number" if isinstance(d, (int, float))
+            else "secret" if n.endswith("TOKEN") else "text"}
             for n, d, l, h, g in FIELDS]
 
 

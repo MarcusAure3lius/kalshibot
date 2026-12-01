@@ -81,6 +81,24 @@ Locked money is never traded: every limit and every trade size is worked out fro
 The Account panel shows how much is saved, and `trades.csv` has a `locked` and `vault` column
 for every window.
 
+## Updates while it runs
+
+- **Settings apply on their own.** Edit `settings.json` (or have someone edit it for you) and the
+  running bot loads the change within a few seconds. No restart.
+- **New versions install on their own** ("Install updates while running", Settings > Account, on
+  by default). Every 15 minutes the bot checks the update source. When a newer version exists it
+  waits until nothing is open or resting and a window has just started, downloads it, **runs the
+  new version's own tests on the download**, and only if they pass installs it, restarts itself
+  and resumes trading in the same mode. A version that fails its tests is never installed or
+  retried. The activity feed shows each step.
+- **Private repo:** add a GitHub token in Settings > Account. Make a fine-grained token at
+  github.com > Settings > Developer settings > Fine-grained tokens, with access to only this repo
+  and **Contents: Read-only**. It's stored in `settings.json` on your computer only.
+- **Undo the last update:** close the bot, then in its folder run `python updater.py --rollback`
+  (with the `.venv` active), and start it again.
+- Anything merged into the update branch ends up running with your money, so protect it on
+  GitHub (Settings > Branches > require a pull request before merging).
+
 ## Money safety
 
 kalbot **cannot deposit from or withdraw to your bank or card**. It has no code for it, and every

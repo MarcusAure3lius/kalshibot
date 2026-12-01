@@ -495,6 +495,21 @@ class Bot:
                 "strategy": strat}
 
     # ---------- dashboard state ----------
+    def idle_for_update(self, now=None):
+        """(ok, why): safe to stop, update and restart? Nothing open, nothing resting, and either not
+        trading or early in a window, well before any setup can buy."""
+        now = now or time.time()
+        if any(p.shares["up"] > 0 or p.shares["down"] > 0 for p in self.ex.positions.values()):
+            return False, "a position is open"
+        if self.ex.orders or self.engine.pending:
+            return False, "an order is resting"
+        m = self.engine.mkt
+        if self.trading and m:
+            elapsed = now - m.open
+            if not (10 <= elapsed <= max(30, config.EARLIEST_ENTRY_MIN * 60 - 30)):
+                return False, "waiting for the start of the next window"
+        return True, ""
+
     def _equity_now(self):
         marks = 0.0
         for p in self.ex.positions.values():

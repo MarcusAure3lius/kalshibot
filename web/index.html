@@ -664,7 +664,7 @@ function buildSettings(){
   settings.schema.filter(f => f.group === tab && f.name !== "MODE" && f.name !== "KALSHI_KEY_ID").forEach(f => {
     const v = valueOf(f.name), id = "f_" + f.name, changed = f.name in draft ? "changed" : "";
     const input = f.type === "bool" ? `<input type="checkbox" class="switch" id="${id}" ${v ? "checked" : ""}>`
-      : `<input class="${changed}" type="${f.type === "number" ? "number" : "text"}" step="any" id="${id}" value="${esc(v)}">`;
+      : `<input class="${changed}" type="${f.type === "number" ? "number" : f.type === "secret" ? "password" : "text"}" step="any" id="${id}" value="${esc(v)}" autocomplete="off">`;
     body.insertAdjacentHTML("beforeend", `<div class="field"><label for="${id}">${esc(f.label)}</label>${input}${f.help ? `<div class="help">${esc(f.help)}</div>` : ""}</div>`);
     const el = $(id);
     el.oninput = el.onchange = () => { draft[f.name] = f.type === "bool" ? el.checked : el.value; if (f.type !== "bool") el.classList.add("changed"); markDirty(); };
