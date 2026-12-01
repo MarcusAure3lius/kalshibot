@@ -51,6 +51,28 @@ class ExitManager:
         avg = pos.cost[side] / pos.shares[side]
         return open_n, 1 - opp_ask - fees.per_share(opp_ask) - avg
 
+    def hard_stops(self, now, mkt, pos, books):
+        """HARD_STOP_PRICE: close any open lot whose side is worth less than that (1 - the other side's
+        ask), straight away. Independent of ENABLE_EXITS and of the time left."""
+        if config.HARD_STOP_PRICE <= 0:
+            return []
+        out = []
+        for side in ("up", "down"):
+            other = "down" if side == "up" else "up"
+            open_n = int(pos.shares[side] - pos.shares[other] + 1e-9)
+            ask = books[other].best_ask
+            if open_n < 1 or ask is None or 1 - ask >= config.HARD_STOP_PRICE - 1e-9:
+                continue
+            key = (mkt.ticker, side)
+            if now - self.last_try.get(key, 0) < 3:
+                continue
+            self.last_try[key] = now
+            strat = entry_strategy(pos, side)
+            limit = min(0.99, round(ask + config.MAX_SLIPPAGE, 4))
+            out.append(TakerOrder(f"exit-hard-stop:{strat or side}", other, float(open_n), limit, ask, 1 - ask,
+                                  f"hard stop: {side} fell to {(1 - ask) * 100:.0f}¢"))
+        return out
+
     def check(self, now, mkt, pos, books, seconds_left, resting_tp=()):
         """Return exit orders (buying the opposite side) for any lot that hit a rule.
         resting_tp: sides whose take-profit is already a resting bid, so the taker version is skipped."""

@@ -143,7 +143,11 @@ class Engine:
         # 1. exits: always
         await self._manage_tp(now, books, left)
         pos = self.ex.pos(self.mkt)
-        for o in self.exits.check(now, self.mkt, pos, books, left, resting_tp=set(self.tp_orders)):
+        exits = self.exits.hard_stops(now, self.mkt, pos, books)
+        hard = {o.side for o in exits}                   # a hard stop wins over any other exit for that lot
+        exits += [o for o in self.exits.check(now, self.mkt, pos, books, left, resting_tp=set(self.tp_orders))
+                  if o.side not in hard]
+        for o in exits:
             lot = "down" if o.side == "up" else "up"
             if lot in self.tp_orders:                    # a stop is closing this lot: pull its take-profit bid first
                 await self._cancel_tp(lot)
