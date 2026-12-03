@@ -260,6 +260,9 @@ details.c-more summary::-webkit-details-marker{display:none}
 .rules li span{color:var(--muted);text-align:right}
 .rules li.no b,.rules li.no span{color:var(--down)}
 .rules .dot{margin:0}
+.ruleblock{margin:8px 12px 0;padding:8px 10px;border:1px solid var(--down);border-radius:6px;background:rgba(255,80,80,.07);font-size:12px;line-height:1.45}
+.ruleblock .rb{margin:0 0 6px} .ruleblock .rb:last-child{margin:0}
+.ruleblock b{color:var(--down)} .ruleblock .now{color:var(--text)} .ruleblock .fix{color:var(--muted)}
 .next{margin-top:8px;padding:7px 8px;border:1px solid var(--line2);border-radius:4px;font-size:11px;color:var(--text);background:var(--panel2)}
 .next em{font-style:normal;color:var(--muted);display:block;font-size:9.5px;letter-spacing:.1em;font-weight:700;margin-bottom:2px}
 .perfg{display:grid;grid-template-columns:1fr;gap:12px}
@@ -461,6 +464,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
   <section class="p c-setups">
     <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>WHAT THE BOT IS CHECKING<span class="r" id="rulesTxt">–</span></div>
+    <div class="ruleblock" id="ruleBlock" hidden></div>
     <div class="picks" id="picks"></div>
     <div class="pb setups" id="setups"></div>
   </section>
@@ -1058,7 +1062,31 @@ function renderRules(){
   const rows = S.rules || [], bad = rows.filter(r => !r.ok).length;
   $("rules").html = rows.map(r => `<li class="${r.ok ? "" : "no"}"><span class="dot ${r.ok ? "on" : ""}" style="${r.ok ? "" : "background:var(--down)"}"></span><b>${esc(r.name)}</b><span>${esc(r.detail)}</span></li>`).join("");
   $("rulesTxt").html = !S.trading ? "bot stopped: signals only" : bad ? `<span class="neg">${bad} RULE${bad > 1 ? "S" : ""} BLOCKING</span>` : `<span class="pos">RULES ALL CLEAR</span>`;
+  const box = $("ruleBlock"), blocked = S.trading ? rows.filter(r => !r.ok) : [];
+  box.hidden = !blocked.length;
+  box.html = blocked.map(r => {
+    const h = RULE_HELP[r.name] || ["This rule is stopping new trades right now.", "Check this rule's settings."];
+    return `<div class="rb"><b>BLOCKED BY ${esc(r.name.toUpperCase())}</b> <span class="now">· ${esc(r.detail)}</span><br>${h[0]}<br><span class="fix">To change it: ${h[1]}</span></div>`;
+  }).join("");
 }
+
+// plain-English reason and fix for each rule, shown when that rule blocks trading
+const RULE_HELP = {
+  "Schedule": ["It's a blackout time, so the bot opens nothing new until it ends. Open trades are still held.",
+    "Settings > Schedule > Blackout times. Remove or shorten the range."],
+  "Loss streak": ["Several losing windows came in a row, so the bot is sitting out for a cooldown. It starts again on its own at the time shown.",
+    "Settings > Discipline > “Pause after this many losing windows in a row” (raise it) or \u201cPause length (minutes)\u201d (lower it)."],
+  "Daily result": ["Today's loss (or profit lock) hit its limit, so the bot is done for the day. It resets at midnight.",
+    "Settings > Discipline > “Stop for the day after losing” (raise it), or “Stop for the day after gaining” (raise it, or 0 for off)."],
+  "Weekly result": ["This week's loss hit the weekly limit, so the bot stops until next week.",
+    "Settings > Discipline > “Stop for the week after losing” (raise it)."],
+  "Entries today": ["The bot already made its maximum number of trades for today. It resets at midnight.",
+    "Settings > Discipline > “Max new entries per day” (raise it)."],
+  "Entries this window": ["The bot already made its maximum number of trades in this 15-minute window. It resets when the next window starts.",
+    "Settings > Discipline > \u201cMax new entries per window\u201d (raise it)."],
+  "Volatility": ["BTC is moving either too slowly to matter or too wildly to predict (the number shown is how fast it's moving). This clears on its own when the market changes.",
+    "Settings > Filters > “Skip if BTC is quieter than” (lower it) or “Skip if BTC is wilder than” (raise it)."],
+};
 
 function renderPerf(){
   const p = S.perf; if (!p) return;
