@@ -303,6 +303,16 @@ footer .sp{flex:1}
 .preset b{display:block;font-size:11px;letter-spacing:.08em}
 .preset span{font-size:10.5px;color:var(--muted);display:block;margin-top:3px;line-height:1.35}
 .preset[aria-pressed=true]{border-color:var(--up);background:var(--up2)}
+.saved{margin:6px 14px 8px;padding:10px;border:1px solid var(--line);border-radius:4px}
+.saved-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:11px;letter-spacing:.08em}
+.saved-head .mut{font-size:10.5px;letter-spacing:0}
+.saved-new{display:flex;gap:6px;margin:8px 0 4px}.saved-new input{flex:1;min-width:0}
+.sp{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--line);font-size:12px}
+.sp:first-child{border-top:0}.sp .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sp .nm small{display:block;color:var(--muted);font-size:10px}
+.sp .btn{padding:3px 8px;font-size:10.5px}
+.sp .star[aria-pressed=true]{border-color:var(--up);color:var(--up);background:var(--up2)}
+#presetList:empty::before{content:"No saved presets yet. Set things up how you like, save, then name it here.";display:block;color:var(--muted);font-size:11px;padding:4px 0}
 .tabs{display:flex;padding:8px 14px 0;border-bottom:1px solid var(--line);overflow-x:auto}
 .tabs button{padding:7px 10px;color:var(--muted);font-size:10.5px;letter-spacing:.1em;font-weight:700;border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
 .tabs button[aria-selected=true]{color:var(--text);border-color:var(--up)}
@@ -534,6 +544,12 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
     <button class="preset" data-p="careful"><b>CAREFUL</b><span>2% per trade, 1 entry per window, stops after 2 losses</span></button>
     <button class="preset" data-p="balanced"><b>BALANCED</b><span>5% per trade, 2 entries per window (default)</span></button>
     <button class="preset" data-p="bold"><b>BOLD</b><span>5% per trade, 3 entries per window, shorter pauses</span></button>
+  </div>
+  <div class="saved" id="savedBox">
+    <div class="saved-head"><b>SAVED SETTINGS</b><span class="mut">your own presets, kept through updates</span></div>
+    <div class="saved-new"><input type="text" id="presetName" maxlength="40" placeholder="Name, e.g. My weekday setup" autocomplete="off"><button class="btn" id="presetSave">SAVE CURRENT</button></div>
+    <div id="presetList"></div>
+    <span class="note" id="presetNote"></span>
   </div>
   <div class="tabs" role="tablist" id="tabs"></div>
   <div class="d-body" id="settingsBody"></div>
@@ -777,6 +793,59 @@ function markDirty(){ $("saveSettings").disabled = !Object.keys(draft).length; i
 function markPreset(){ document.querySelectorAll(".preset").forEach(b => b.setAttribute("aria-pressed", Object.entries(PRESETS[b.dataset.p]).every(([k, v]) => String(valueOf(k)) === String(v)))); }
 document.querySelectorAll(".preset").forEach(b => b.onclick = () => { Object.assign(draft, PRESETS[b.dataset.p]); buildSettings(); });
 function setNote(t, cls){ $("saveNote").textContent = t; $("saveNote").className = "note " + cls; }
+
+/* ---------- saved settings: your own presets ---------- */
+let savedPresets = {presets: [], startup: null};
+function presetNote(t, cls){ $("presetNote").textContent = t; $("presetNote").className = "note " + (cls || ""); }
+const presetCall = (action, name) => fetch(`/api/presets/${action}`, {method: "POST", headers: {"Content-Type": "application/json"},
+  body: JSON.stringify({name})}).then(r => r.json()).catch(() => ({error: "The bot didn't respond."}));
+async function loadPresets(){
+  const r = await fetch("/api/presets").then(r => r.json()).catch(() => null);
+  if (r && r.ok) { savedPresets = r; renderPresets(); }
+}
+function renderPresets(){
+  const st = (savedPresets.startup || "").toLowerCase();
+  $("presetList").innerHTML = savedPresets.presets.slice().reverse().map(p => {
+    const on = p.name.toLowerCase() === st;
+    return `<div class="sp" data-n="${esc(p.name)}"><span class="nm">${esc(p.name)}<small>saved ${esc(p.saved || "")}${on ? " · loads at start" : ""}</small></span>
+      <button class="btn" data-a="load">LOAD</button>
+      <button class="btn star" data-a="startup" aria-pressed="${on}" title="Load this every time the bot starts">AT START</button>
+      <button class="btn" data-a="delete" title="Delete">✕</button></div>`;
+  }).join("");
+}
+$("presetSave").onclick = async () => {
+  const name = $("presetName").value.trim();
+  if (!name) return presetNote("Give the preset a name.", "err");
+  if (Object.keys(draft).length) return presetNote("Press SAVE on your changes first, then save the preset.", "err");
+  const exists = savedPresets.presets.some(p => p.name.toLowerCase() === name.toLowerCase());
+  if (exists && !confirm(`Replace your preset “${name}” with the current settings?`)) return;
+  const r = await presetCall("save", name);
+  if (!r.ok) return presetNote(r.error, "err");
+  savedPresets = r; renderPresets(); $("presetName").value = "";
+  presetNote(`Saved “${name}”.`, "ok");
+};
+$("presetList").addEventListener("click", async e => {
+  const b = e.target.closest("button"); if (!b) return;
+  const name = b.closest(".sp").dataset.n, a = b.dataset.a;
+  if (a === "load") {
+    if (Object.keys(draft).length && !confirm("Loading a preset drops your unsaved changes. Continue?")) return;
+    const r = await presetCall("load", name);
+    if (!r.ok) return presetNote(r.error, "err");
+    savedPresets = r; settings.values = r.values; draft = {}; buildSettings(); renderForce(); renderPicks(); renderPresets();
+    presetNote(`Loaded “${name}”. Applies right away.`, "ok");
+  } else if (a === "startup") {
+    const on = b.getAttribute("aria-pressed") !== "true";
+    const r = await presetCall("startup", on ? name : null);
+    if (!r.ok) return presetNote(r.error, "err");
+    savedPresets = r; renderPresets();
+    presetNote(on ? `“${name}” now loads every time the bot starts.` : "No preset loads at start now.", "ok");
+  } else if (a === "delete") {
+    if (!confirm(`Delete your preset “${name}”?`)) return;
+    const r = await presetCall("delete", name);
+    if (!r.ok) return presetNote(r.error, "err");
+    savedPresets = r; renderPresets(); presetNote(`Deleted “${name}”.`, "ok");
+  }
+});
 $("saveSettings").onclick = async () => {
   const r = await postSettings(draft);
   if (r.ok) { settings.values = r.values; draft = {}; buildSettings(); renderForce(); setNote("Saved. Applies right away.", "ok"); } else setNote(r.error, "err");
@@ -794,7 +863,7 @@ async function saveKey(){
 $("resetPaper").onclick = async () => { if (!confirm("Start a new paper balance? Your trade history is kept.")) return; const r = await fetch("/api/reset-paper", {method: "POST"}).then(r => r.json()); setNote(r.ok ? "Paper account reset." : r.error, r.ok ? "ok" : "err"); };
 function openDrawer(o){
   $("drawer").classList.toggle("open", o); $("scrim").classList.toggle("open", o); $("drawer").setAttribute("aria-hidden", !o);
-  if (o) { buildSettings(); $("closeSettings").focus(); }
+  if (o) { buildSettings(); loadPresets(); $("closeSettings").focus(); }
 }
 $("openSettings").onclick = () => openDrawer(true);
 $("closeSettings").onclick = $("scrim").onclick = () => openDrawer(false);

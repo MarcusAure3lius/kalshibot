@@ -26,6 +26,7 @@ ACTIVITY_FILE = os.path.join(HISTORY_DIR, "activity.jsonl")  # everything the bo
 STATE_FILE = os.path.join(HISTORY_DIR, "paper_state.json")   # paper balance and open positions
 HOURLY_STATE_FILE = os.path.join(HISTORY_DIR, "hourly_paper.json")   # hourly paper balance and open bets
 VAULT_FILE = os.path.join(HISTORY_DIR, "vault.json")         # locked profits, per mode (never traded)
+PRESETS_FILE = os.path.join(HISTORY_DIR, "presets.json")     # your saved settings presets
 CALIBRATION_FILE = os.path.join(HISTORY_DIR, "calibration.json")   # last measured gap to Kalshi's index
 
 

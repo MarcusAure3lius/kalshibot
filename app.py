@@ -249,6 +249,54 @@ async def post_settings(request):
     return web.json_response({"ok": True, "values": config.current()})
 
 
+def _presets_reply(extra=None):
+    from bot import presets
+    return web.json_response({"ok": True, **presets.listing(), **(extra or {})})
+
+
+async def get_presets(_):
+    return _presets_reply()
+
+
+async def presets_action(request):
+    """POST /api/presets/{save,load,delete,startup} with {"name": ...}."""
+    from bot import presets
+    action = request.match_info["action"]
+    body = await request.json() if request.can_read_body else {}
+    name = body.get("name")
+    try:
+        if action == "save":
+            presets.save(name)
+            bot.event("info", f"Saved settings preset “{presets._clean(name)}”")
+        elif action == "load":
+            vals = presets.values(name)
+            config.apply(vals)
+            config.save()
+            bot.event("info", f"Loaded settings preset “{name}”")
+            return _presets_reply({"values": config.current()})
+        elif action == "delete":
+            presets.delete(name)
+        elif action == "startup":
+            presets.set_startup(name or None)
+        else:
+            return web.json_response({"ok": False, "error": "Unknown action."}, status=404)
+    except (ValueError, KeyError, TypeError) as e:
+        msg = e.args[0] if e.args else str(e)
+        return web.json_response({"ok": False, "error": f"{msg}"}, status=400)
+    return _presets_reply()
+
+
+def apply_startup_preset():
+    """Load the preset marked "load at start", if any. Never changes mode or account settings."""
+    from bot import presets
+    name, vals = presets.startup_values()
+    if not vals:
+        return None
+    config.apply(vals)
+    config.save()
+    return name
+
+
 def normalize_pem(text):
     """Kalshi's copy button and some editors flatten the key onto one line or add stray
     spaces. Rebuild a standard PEM from whatever was pasted."""
@@ -331,6 +379,13 @@ async def panic(_):
 
 
 async def on_startup(app):
+    try:
+        name = apply_startup_preset()
+        if name:
+            bot.event("info", f"Loaded your startup preset “{name}”")
+            print(f"  Loaded your startup preset: {name}")
+    except Exception as e:                                     # a broken presets file never stops the bot
+        print(f"  Couldn't load the startup preset: {e}")
     app["bot"] = asyncio.create_task(bot.run())
     app["upd"] = asyncio.create_task(_update_loop())
     app["watch"] = asyncio.create_task(_settings_watch())
@@ -370,6 +425,7 @@ def main():
     app.add_routes([web.get("/", index), web.get("/safety", safety_page), web.get("/api/safety", safety), web.get("/api/state", state), web.get("/ws", ws_handler),
                     web.post("/api/start", start), web.post("/api/stop", stop), web.post("/api/restart", restart),
                     web.get("/api/settings", get_settings), web.post("/api/settings", post_settings),
+                    web.get("/api/presets", get_presets), web.post("/api/presets/{action}", presets_action),
                     web.post("/api/keys", post_keys), web.post("/api/reset-paper", reset_paper),
                     web.post("/api/live/check", live_check), web.post("/api/live/test-order", live_test_order),
                     web.post("/api/live/transfer", live_transfer), web.post("/api/panic", panic), web.post("/api/update/check", update_check), web.post("/api/history/open", open_history), web.post("/api/update/apply", update_apply),
