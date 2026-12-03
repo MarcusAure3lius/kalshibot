@@ -38,6 +38,15 @@ async def update_check(_=None):
     return web.json_response(UPDATE) if _ is not None else None
 
 
+async def restart(_):
+    """Reload the bot's code without touching the black window: start.bat relaunches on exit code 3."""
+    if bot.trading:
+        return web.json_response({"ok": False, "error": "Press STOP first."})
+    print("\n  Restarting to load the newest code...\n")
+    asyncio.get_event_loop().call_later(1.0, os._exit, 3)
+    return web.json_response({"ok": True, "restarting": True})
+
+
 async def update_apply(_):
     if bot.trading:
         return web.json_response({"ok": False, "error": "Press STOP first. Updates never install while the bot is trading."})
@@ -51,13 +60,106 @@ async def update_apply(_):
     return web.json_response({"ok": True, "message": msg, "restarting": changed})
 
 
+RESUME_FILE = os.path.join(config.ROOT, "backup", "resume.json")   # trading state across an update restart
+
+
 async def _update_loop():
+    """Check every 15 minutes; with "Install updates while running" on, install at a safe moment."""
+    await asyncio.sleep(60)
     while True:
         try:
             await update_check()
-        except Exception:
+            if UPDATE.get("available") and config.AUTO_UPDATE_LIVE:
+                await _install_when_safe()
+        except Exception as e:
+            bot.event("warn", f"Update check failed: {e}")
+        await asyncio.sleep(UPDATE_CHECK_S)
+
+
+UPDATE_CHECK_S = 900
+
+
+async def _install_when_safe():
+    latest = updater.label(UPDATE.get("latest") or "")
+    bot.event("info", f"{latest} is available. It installs as soon as nothing is open or resting.")
+    for _ in range(int(45 * 60 / 5)):                      # wait up to 45 minutes for a safe moment
+        if not config.AUTO_UPDATE_LIVE:
+            return
+        ok, _why = bot.idle_for_update()
+        if ok:
+            break
+        await asyncio.sleep(5)
+    else:
+        bot.event("info", f"{latest} is waiting: the bot hasn't been idle long enough. It tries again later.")
+        return
+    was, mode = bot.trading, bot.ex_mode
+    if was:
+        await bot.stop()
+    bot.event("info", f"Installing {latest}: testing the download first...")
+    ok, msg = await asyncio.to_thread(updater.apply)
+    if ok and "->" in msg:
+        try:
+            os.makedirs(os.path.dirname(RESUME_FILE), exist_ok=True)
+            with open(RESUME_FILE, "w") as f:
+                json.dump({"trading": was, "mode": mode, "t": time.time(), "msg": msg}, f)
+        except OSError:
             pass
-        await asyncio.sleep(1800)
+        bot.event("info", f"{msg} Restarting to load it" + (", then trading resumes." if was else "."))
+        print(f"\n  {msg} Restarting with the new version...\n")
+        asyncio.get_event_loop().call_later(1.5, os._exit, 3)    # start.bat / start.command relaunch on 3
+        return
+    bot.event("warn", f"Update not installed: {msg}")
+    if was:
+        await bot.start()
+
+
+async def _resume_after_update():
+    """After an update restart, pick up where we left off: same mode, trading again if it was."""
+    try:
+        with open(RESUME_FILE) as f:
+            r = json.load(f)
+        os.remove(RESUME_FILE)
+    except (OSError, ValueError):
+        return
+    if time.time() - r.get("t", 0) > 15 * 60:
+        return
+    bot.event("info", f"Running {updater.label(updater.version())} after an automatic update.")
+    if r.get("trading") and r.get("mode") == config.MODE:
+        await asyncio.sleep(5)                                 # let the price feeds connect
+        await bot.start()
+        if bot.trading:
+            bot.event("info", "Resumed trading after the update.")
+
+
+async def _settings_watch():
+    """settings.json changed on disk (an edit, or another tool): load it, no restart needed."""
+    path = config.SETTINGS_FILE
+    last = os.path.getmtime(path) if os.path.exists(path) else 0
+    while True:
+        await asyncio.sleep(3)
+        try:
+            m = os.path.getmtime(path)
+        except OSError:
+            continue
+        if m == last:
+            continue
+        last = m
+        try:
+            with open(path) as f:
+                disk = json.load(f)
+        except (OSError, ValueError):
+            continue                                           # mid-write; next pass gets it
+        before = config.current()
+        changed = {k: v for k, v in disk.items() if k in before and before[k] != config._coerce(k, v)}
+        if not changed:
+            continue
+        if bot.trading and "MODE" in changed and changed["MODE"] != bot.ex_mode:
+            changed.pop("MODE")
+            bot.event("warn", "settings.json asks for a different mode: ignored while trading. Stop the bot first.")
+        config.apply(changed)
+        if changed:
+            shown = ", ".join(k for k in changed if not k.endswith("TOKEN"))
+            bot.event("info", f"Settings reloaded from settings.json: {shown or 'token'}")
 
 
 async def open_history(_):
@@ -231,6 +333,8 @@ async def panic(_):
 async def on_startup(app):
     app["bot"] = asyncio.create_task(bot.run())
     app["upd"] = asyncio.create_task(_update_loop())
+    app["watch"] = asyncio.create_task(_settings_watch())
+    app["resume"] = asyncio.create_task(_resume_after_update())
     url = f"http://localhost:{config.PORT}"
     print(f"\n  kalbot dashboard: {url}\n  Close this window to shut the bot down.\n")
     if "--no-browser" not in sys.argv:
@@ -241,6 +345,7 @@ async def on_cleanup(app):
     await bot.stop()
     app["bot"].cancel()
     app["upd"].cancel()
+    app["watch"].cancel()
     if bot.session:
         await bot.session.close()
 
@@ -263,7 +368,7 @@ def main():
         sys.exit(1)
     app = web.Application()
     app.add_routes([web.get("/", index), web.get("/safety", safety_page), web.get("/api/safety", safety), web.get("/api/state", state), web.get("/ws", ws_handler),
-                    web.post("/api/start", start), web.post("/api/stop", stop),
+                    web.post("/api/start", start), web.post("/api/stop", stop), web.post("/api/restart", restart),
                     web.get("/api/settings", get_settings), web.post("/api/settings", post_settings),
                     web.post("/api/keys", post_keys), web.post("/api/reset-paper", reset_paper),
                     web.post("/api/live/check", live_check), web.post("/api/live/test-order", live_test_order),

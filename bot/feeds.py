@@ -5,6 +5,7 @@ real BRTI 60-second average."""
 import asyncio
 import json
 import math
+import os
 import statistics
 import time
 
@@ -31,6 +32,35 @@ class CompositeFeed:
                         "kraken": Source("kraken", 20), "bitstamp": Source("bitstamp", 20)}
         self.basis = 0.0                    # BRTI minus our median, learned each window
         self.basis_history = []
+        self.restored = False
+        self._restore_basis()
+
+    # ---------- calibration that survives restarts ----------
+    CALIBRATION_MAX_AGE_S = 2 * 3600
+
+    def _restore_basis(self):
+        """A restart within 2 hours reuses the last measured gap, so trading resumes right away
+        instead of waiting for the next window to open. It's re-measured at every window anyway."""
+        try:
+            with open(config.CALIBRATION_FILE) as f:
+                d = json.load(f)
+            hist = [float(x) for x in d.get("history", [])]
+            if hist and time.time() - float(d.get("saved", 0)) < self.CALIBRATION_MAX_AGE_S:
+                self.basis_history = hist[-12:]
+                self.basis = statistics.median(self.basis_history)
+                self.restored = True
+        except (OSError, ValueError, TypeError):
+            pass
+
+    def _save_basis(self):
+        try:
+            os.makedirs(os.path.dirname(config.CALIBRATION_FILE), exist_ok=True)
+            tmp = config.CALIBRATION_FILE + ".tmp"
+            with open(tmp, "w") as f:
+                json.dump({"history": self.basis_history, "saved": time.time()}, f)
+            os.replace(tmp, config.CALIBRATION_FILE)
+        except OSError:
+            pass
 
     # ---------- price ----------
     @property
@@ -59,6 +89,7 @@ class CompositeFeed:
             gap = official - ours_raw
             self.basis_history = (self.basis_history + [gap])[-12:]
             self.basis = statistics.median(self.basis_history)
+            self._save_basis()
 
     # ---------- streams ----------
     async def run(self):

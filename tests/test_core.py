@@ -61,7 +61,8 @@ def test_paper_fill_from_kalshi_trades_and_settle():
         ex.on_trade({"ticker": MKT.ticker, "taker_side": "no", "yes_price_dollars": "0.44", "no_price_dollars": "0.56", "count_fp": "50", "created_time": later})
         ex.on_trade({"ticker": MKT.ticker, "taker_side": "yes", "yes_price_dollars": "0.51", "no_price_dollars": "0.49", "count_fp": "50", "created_time": later})
         pnl = await ex.settle(MKT, "up")
-        assert abs(pnl - .5) < 1e-6 and abs(ex.balance - start - .5) < 1e-6
+        assert abs(pnl - .5) < 1e-6 and abs(ex.balance + ex.vault.locked - start - .5) < 1e-6
+        assert abs(ex.vault.locked - .25) < 1e-9                  # half the profit is locked away
     asyncio.run(go())
 
 def test_request_signing_verifies(tmp_path):

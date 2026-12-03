@@ -20,6 +20,7 @@ from bot.kalshi import KalshiClient, friendly, is_ours
 from bot.model import PriceSampler
 from bot.recorder import Recorder
 from bot.risk import RiskManager
+from bot.hourly import HourlyPaper
 
 
 class Bot:
@@ -55,6 +56,7 @@ class Bot:
         self.official_checks = collections.deque(maxlen=20)   # (ticker, official, ours)
         self.since = int(time.time())                  # account stats count from here
         self.ex.on_fill = self.engine._on_fill
+        self.hourly = HourlyPaper(self.event)             # hourly ladder, paper money only
         self._saved = None
         config.ensure_history()
         self._load_activity()
@@ -185,9 +187,12 @@ class Bot:
             self.fees = FeeSchedule()
         self.status = "Watching the market. Press Start to trade."
         self.event("info", "Connected to market data")
+        if self.feed.restored:
+            self.event("info", f"Reusing the last price-feed calibration (gap ${self.feed.basis:+.2f}), so trading can start now")
         asyncio.create_task(self._settle_restored())
         await asyncio.gather(self.feed.run(), self._sample_loop(), self._market_loop(),
-                             self._book_loop(), self._trades_loop(), self._trade_loop())
+                             self._book_loop(), self._trades_loop(), self._trade_loop(),
+                             self.hourly.run(self.data, self.fees))
 
     async def start(self):
         if self.trading:
@@ -312,6 +317,7 @@ class Bot:
         if self.trading or self.ex_mode != "paper":
             return False
         self.ex = PaperExchange(self.event)
+        self.ex.vault.reset()                              # paper vault only; live and demo are untouched
         self.risk = RiskManager(self.ex.balance, self.event)
         self.engine.ex, self.engine.risk = self.ex, self.risk
         self.start_balance = self.ex.balance
@@ -409,7 +415,7 @@ class Bot:
                         last_sync = now
                 else:
                     self.engine.estimate(now, raw, books) if now < m.close else None
-                self.engine.scan(now, raw, books, self.trading and self.feed.calibrated)
+                self.engine.scan(now, raw, books, self.trading)
             except Exception as e:
                 self.event("warn", f"Engine error: {e}")
             if now - last_tick >= 1:
@@ -438,7 +444,7 @@ class Bot:
                 if pnl is None:
                     self.event("settle", f"{mkt.ticker} settled {winner.title()}{off}. No position.")
                 else:
-                    self.risk.record(pnl, self.ex.balance)
+                    self.risk.record(pnl, self.ex.balance + self.ex.vault.locked)   # locked profit still counts as yours
                     self.rules.record_window(pnl, self.risk.account)
                     if self.ex.settled:
                         self.journal.on_settle(self.ex.settled[-1])
@@ -492,11 +498,26 @@ class Bot:
                 "strategy": strat}
 
     # ---------- dashboard state ----------
+    def idle_for_update(self, now=None):
+        """(ok, why): safe to stop, update and restart? Nothing open, nothing resting, and either not
+        trading or early in a window, well before any setup can buy."""
+        now = now or time.time()
+        if any(p.shares["up"] > 0 or p.shares["down"] > 0 for p in self.ex.positions.values()):
+            return False, "a position is open"
+        if self.ex.orders or self.engine.pending:
+            return False, "an order is resting"
+        m = self.engine.mkt
+        if self.trading and m:
+            elapsed = now - m.open
+            if not (10 <= elapsed <= max(30, config.EARLIEST_ENTRY_MIN * 60 - 30)):
+                return False, "waiting for the start of the next window"
+        return True, ""
+
     def _equity_now(self):
         marks = 0.0
         for p in self.ex.positions.values():
             marks += sum(p.cost.values())                 # value open positions at cost
-        return self.ex.balance + marks
+        return self.ex.balance + marks + self.ex.vault.locked
 
     def _status_text(self):
         if self.trading and not self.feed.calibrated:
@@ -550,12 +571,14 @@ class Bot:
             "account": {"balance": round(self.ex.balance, 2), "equity": round(self._equity_now(), 2),
                         "start": self.start_balance, "today": round(self.risk.day_pnl, 2),
                         "windows": len(traded), "wins": sum(1 for r in traded if r["pnl"] > 0),
-                        "pnl": round(sum(r["pnl"] for r in traded), 2), "live": self.ex.live},
+                        "pnl": round(sum(r["pnl"] for r in traded), 2), "live": self.ex.live,
+                        "vault": round(self.ex.vault.locked, 2), "vault_pending": round(self.ex.vault.pending, 2)},
             "events": list(self.events)[:60],
             "live": self.ex.live_status(),
             "rules": rules,
             "entry_note": self.engine.entry_note if self.trading else "press Start to trade",
             "setups": self.engine.setups,
+            "hourly": self.hourly.state(),
             "entry": self.engine.entry_report(),
             "pending": [{"strategy": k, "side": v["side"], "price": v["price"], "shares": v["shares"],
                          "filled": v["counted"], "left_s": max(0, config.ENTRY_WAIT_S - (now - v["placed"]))}

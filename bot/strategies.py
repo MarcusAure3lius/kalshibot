@@ -158,7 +158,7 @@ def momentum(p_model, books, mkt, elapsed, trend_z=None):
             continue
         if trend_z is not None:
             tz = trend_z if side == "up" else -trend_z
-            if tz < 0 or tz > config.MOM_SPIKE_Z:
+            if tz < -config.MOM_MAX_AGAINST_Z or tz > config.MOM_SPIKE_Z:
                 continue
         limit = min(config.MOM_MAX_PRICE, round(ask + config.MAX_SLIPPAGE, 4))
         return [TakerOrder("momentum", side, 0, limit, ask, p - ask,
@@ -180,6 +180,20 @@ def late_favorite(p_model, books, mkt, seconds_left, trend_z=None):
             limit = min(config.LATEFAV_MAX_PRICE, round(ask + config.MAX_SLIPPAGE, 4))
             return [TakerOrder("latefav", side, 0, limit, ask, p - ask,
                                f"favorite {side} at {ask * 100:.0f}¢, model {p:.0%}, {seconds_left:.0f}s left")]
+    return []
+
+
+def mid_favorite(books, mkt, seconds_left):
+    """Late in the window, the side priced MIDFAV_MIN-MAX. Price and time are the only conditions.
+    The engine also requires the price to stay in range for MIDFAV_CONFIRM_S seconds."""
+    if not (config.MIDFAV_END_S <= seconds_left <= config.MIDFAV_START_S):
+        return []
+    for side in ("up", "down"):
+        ask = books[side].best_ask
+        if ask is not None and config.MIDFAV_MIN_PRICE - 1e-9 <= ask <= config.MIDFAV_MAX_PRICE + 1e-9:
+            limit = min(config.MIDFAV_MAX_PRICE, round(ask + config.MAX_SLIPPAGE, 4))
+            return [TakerOrder("midfav", side, 0, limit, ask, 0.0,
+                               f"{side} at {ask * 100:.0f}¢, {seconds_left:.0f}s left")]
     return []
 
 

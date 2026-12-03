@@ -16,9 +16,9 @@ import os
 import time
 
 import config
-from bot import strategies
+from bot import strategies, ta
 from bot.discipline import Discipline
-from bot.exits import ExitManager
+from bot.exits import ExitManager, entry_strategy
 from bot.journal import Journal
 from bot.model import prob_up
 
@@ -43,12 +43,15 @@ class Engine:
         self.entry_note = "waiting for the first window"
         self.setup_entries = {}
         self.pending = {}                 # strategy -> patient entry order waiting for a fill
+        self.tp_orders = {}               # lot side -> resting take-profit bid on the other side
+        self.tp_last = {}
         self.bid_log = collections.defaultdict(lambda: collections.deque(maxlen=20))   # strategy -> filled? per bid
         self.auto_off = {}                # strategy -> (day, reason) when auto switched it to instant
         self.auto_day = None
         self.tries = {}                   # strategy -> unfilled patient orders this window
         self.setups = []                  # per-setup checklist for the dashboard
         self.scan_since = {}
+        self.ta = None                    # latest technical-analysis reading
         self.last_action = None           # newest entry/exit, for the dashboard animation
         self._action_id = 0
         self._now = None
@@ -61,6 +64,7 @@ class Engine:
         self.setup_entries = {}
         self.scan_since = {}
         self.pending, self.tries = {}, {}
+        self.tp_orders, self.tp_last = {}, {}
         self.p_up = self.p_model = None
         self.exits.reset()
         open_cost = sum(sum(p.cost.values()) for p in self.ex.positions.values())
@@ -137,8 +141,22 @@ class Engine:
         elapsed, left = now - self.mkt.open, self.mkt.close - now
 
         # 1. exits: always
+        await self._manage_tp(now, books, left)
         pos = self.ex.pos(self.mkt)
-        for o in self.exits.check(now, self.mkt, pos, books, left):
+        exits = self.exits.hard_stops(now, self.mkt, pos, books)
+        hard = {o.side for o in exits}                   # a hard stop wins over any other exit for that lot
+        exits += [o for o in self.exits.check(now, self.mkt, pos, books, left, resting_tp=set(self.tp_orders))
+                  if o.side not in hard]
+        for o in exits:
+            lot = "down" if o.side == "up" else "up"
+            if lot in self.tp_orders:                    # a stop is closing this lot: pull its take-profit bid first
+                await self._cancel_tp(lot)
+                if self.ex.live:
+                    await self.ex.sync()                 # book anything the bid filled before the cancel
+                n, _ = self.exits.unrealized(self.ex.pos(self.mkt), lot, books, self.mkt.fees)
+                o.shares = float(min(int(o.shares), int(n)))
+                if o.shares < 1:
+                    continue
             self.events("exit", f"Exit ({o.reason}): buying {o.shares:g} {o.side.title()} up to {o.limit * 100:.1f}¢ to close")
             self.ex.fill_reason = o.reason
             before = self.ex.pos(self.mkt).shares[o.side]
@@ -155,6 +173,10 @@ class Engine:
             await self.pull_quotes()
             self.entry_note = "calibrating"
             return
+        if elapsed < config.EARLIEST_ENTRY_MIN * 60:
+            await self.pull_quotes()
+            self.entry_note = f"no new buys before minute {config.EARLIEST_ENTRY_MIN}"
+            return
 
         # forced bet: the bot's best guess once a window (for measuring its win rate). Skips the rules gate.
         if config.ENABLE_FORCED:
@@ -166,6 +188,7 @@ class Engine:
         past = self.sampler.price_at(now - config.TREND_LOOKBACK_S)
         if past and sigma:
             trend_z = math.log(raw / past) / (sigma * math.sqrt(config.TREND_LOOKBACK_S))
+        self.ta = ta.snapshot(self.sampler, now, raw, sigma)
         cands = []
         if config.ENABLE_MOMENTUM:
             mom = strategies.momentum(self.p_model, books, self.mkt, elapsed, trend_z)
@@ -176,6 +199,12 @@ class Engine:
                     cands += [o for o in mom if o.side == side]
         if config.ENABLE_LATE_FAV:
             cands += strategies.late_favorite(self.p_model, books, self.mkt, left, trend_z)
+        if config.ENABLE_MIDFAV:
+            mf = strategies.mid_favorite(books, self.mkt, left)
+            in_range = {o.side for o in mf}
+            for side in ("up", "down"):               # in range for MIDFAV_CONFIRM_S straight; leaving resets it
+                if self.rules.confirmed(("midfav", self.mkt.ticker, side), side in in_range, now, config.MIDFAV_CONFIRM_S):
+                    cands += [o for o in mf if o.side == side]
         if config.ENABLE_LATE:
             cands += strategies.late(p, books, self.mkt, left, self.ex.balance)
         if config.ENABLE_LAG:
@@ -183,6 +212,9 @@ class Engine:
 
         # 3. gate
         gate_ok, why = self.rules.can_enter(now, self.risk.account, sigma)
+        if not gate_ok and any(o.strategy == "midfav" for o in cands) and self.rules.can_enter(now, self.risk.account, None)[0]:
+            gate_ok = True                                   # only the volatility filter said no: mid favorite ignores it
+            cands = [o for o in cands if o.strategy == "midfav"]
         fallback = await self._manage_pending(now, books, cands, gate_ok)
         cands = [o for o in cands if o.strategy not in self.pending]
         if not gate_ok:
@@ -199,13 +231,23 @@ class Engine:
                 continue
             if self.setup_entries.get(o.strategy, 0) >= config.MAX_ENTRIES_PER_SETUP:
                 continue                                     # this setup already fired this window
+            if o.strategy == "midfav" and (self.setup_entries.get("midfav") or
+                                           any(s == "midfav" for s, _ in pos.side_strategy)):
+                continue                                     # mid favorite: once per window, even after a take-profit
             patient = self.entry_mode(o.strategy) == "patient" and o.strategy not in fallback
             if patient and self.tries.get(o.strategy, 0) >= config.ENTRY_MAX_TRIES:
                 continue
             other = "down" if o.side == "up" else "up"
             if pos.shares[other] - pos.shares[o.side] >= 1:
                 continue                                     # holding the other side: exits decide, not entries
-            for check in (self.rules.window_ok(self.mkt.ticker), self.rules.book_ok(books[o.side])):
+            if o.strategy == "momentum" or (o.strategy == "latefav" and config.TA_APPLY_LATEFAV):
+                stretched = ta.overextended(o.side, self.ta)
+                if stretched:
+                    self.rules.note_block(f"{o.strategy}: {stretched}", now)
+                    continue
+            checks = (self.rules.window_ok(self.mkt.ticker),) if o.strategy == "midfav" else \
+                (self.rules.window_ok(self.mkt.ticker), self.rules.book_ok(books[o.side]))
+            for check in checks:
                 if not check[0]:
                     self.rules.note_block(f"{o.strategy}: {check[1]}", now)
                     break
@@ -220,6 +262,16 @@ class Engine:
                     continue
                 unit = bid_px if patient else o.limit + self.mkt.fees.per_share(o.limit)
                 shares = math.floor(usd / max(unit, 0.01))
+                if o.strategy == "midfav":                   # always a fixed number of contracts
+                    n = max(1, int(config.MIDFAV_CONTRACTS))
+                    if n * unit > self.risk.room(self.ex.window_spend(self.mkt), self.ex.balance) + 1e-9:
+                        self.rules.note_block("midfav: not enough room in this window's budget", now)
+                        continue
+                    shares = n
+                if shares < self.mkt.min_size and config.MIN_ONE_CONTRACT:
+                    one = max(1, math.ceil(self.mkt.min_size))          # small account: one contract if it fits
+                    if one * unit <= self.risk.room(self.ex.window_spend(self.mkt), self.ex.balance) + 1e-9:
+                        shares = one
                 if shares < self.mkt.min_size:
                     if not self.ex.live and self.ex.balance < o.limit + self.mkt.fees.per_share(o.limit):
                         self.risk.halt("Out of paper money. Press RESET PAPER in Settings to start over.")
@@ -300,7 +352,7 @@ class Engine:
     def entry_report(self):
         """Per setup: how patient entries are doing, for the dashboard."""
         out = {}
-        for strat in ("momentum", "latefav"):
+        for strat in ("momentum", "latefav", "midfav"):
             log = list(self.bid_log.get(strat, []))
             mos = self._bid_markouts(strat)
             mode = self.entry_mode(strat)
@@ -345,7 +397,7 @@ class Engine:
     async def _place_patient(self, now, o, px, shares):
         pos = self.ex.pos(self.mkt)
         oid = await self.ex.place_bid(self.mkt, o.side, px, shares, strategy=o.strategy, reason=o.reason,
-                                      ttl=config.ENTRY_WAIT_S + 3)
+                                      ttl=config.ENTRY_WAIT_S + 3, now=now)
         if oid is None:
             return
         self.pending[o.strategy] = {"oid": oid, "side": o.side, "price": px, "shares": shares, "limit": o.limit,
@@ -378,6 +430,8 @@ class Engine:
             return
         if pe["oid"] in self.ex.orders:
             await self.ex.cancel(pe["oid"])
+        if self.ex.live:
+            await self.ex.sync()                 # Kalshi may have filled it just before the cancel: check first
         self._count_fill(strat, pe, now)
         self.bid_log[strat].append(bool(pe["counted"]))
         self._auto_check(strat)
@@ -408,15 +462,95 @@ class Engine:
             if new_px is not None and new_px > pe["price"] + 1e-9 and now - pe["moved"] >= 2:
                 left = pe["shares"] - pe["counted"]
                 await self.ex.cancel(pe["oid"])
+                if self.ex.live:
+                    await self.ex.sync()
                 self._count_fill(strat, pe, now)
                 left = pe["shares"] - pe["counted"]
                 oid = await self.ex.place_bid(self.mkt, pe["side"], new_px, math.floor(left), strategy=strat,
-                                              reason=pe["reason"], ttl=config.ENTRY_WAIT_S + 3) if left >= 1 else None
+                                              reason=pe["reason"], ttl=config.ENTRY_WAIT_S + 3, now=now) if left >= 1 else None
                 if oid is None:
                     self.pending.pop(strat, None)
                     continue
                 pe.update(oid=oid, price=new_px, moved=now)
         return fallback
+
+    # ---------- resting take-profit ----------
+    async def _cancel_tp(self, lot):
+        cur = self.tp_orders.pop(lot, None)
+        if cur and cur["oid"] in self.ex.orders:
+            await self.ex.cancel(cur["oid"])
+
+    async def _manage_tp(self, now, books, left):
+        """Keep one post-only bid on the opposite side of each open lot, at the price that locks in
+        TAKE_PROFIT. It pays no fee and no spread, unlike buying the ask once the target is hit."""
+        pos = self.ex.pos(self.mkt)
+        for lot in ("up", "down"):
+            other = "down" if lot == "up" else "up"
+            cur = self.tp_orders.get(lot)
+            if cur and cur["oid"] in self.ex.orders and not self.ex.live:
+                self.ex.cross_fill(cur["oid"], books[other])           # paper: the ask came down to our bid
+            if cur and cur["oid"] not in self.ex.orders:               # filled, expired or canceled
+                self.tp_orders.pop(lot, None)
+                cur = None
+            pos = self.ex.pos(self.mkt)
+            want = None
+            open_n = int(pos.shares[lot] - pos.shares[other] + 1e-9)
+            strat = entry_strategy(pos, lot)
+            held = (strat == "latefav" and not config.EXIT_LATE_FAV) or strat in ("forced", "midfav")
+            if strat == "midfav" and config.MIDFAV_TAKE_PROFIT > 0 and open_n >= 1 and left > 10:
+                # its own take-profit: close once its side is worth MIDFAV_TAKE_PROFIT, whatever ENABLE_EXITS says
+                px = self.mkt.floor_price(1 - config.MIDFAV_TAKE_PROFIT + 1e-9)
+                ask = books[other].best_ask
+                if ask is not None and ask <= px + 1e-9:          # already there (price jumped past the bid)
+                    if cur:
+                        await self._cancel_tp(lot)
+                        if self.ex.live:
+                            await self.ex.sync()
+                            pos = self.ex.pos(self.mkt)
+                            open_n = int(pos.shares[lot] - pos.shares[other] + 1e-9)
+                    if open_n >= 1 and now - self.tp_last.get(lot, 0) >= 2:
+                        self.tp_last[lot] = now
+                        o = strategies.TakerOrder("exit-take-profit:midfav", other, float(open_n),
+                                                  min(0.99, round(ask + config.MAX_SLIPPAGE, 4)), ask, 0.0,
+                                                  f"take-profit: {lot} reached {(1 - ask) * 100:.0f}¢")
+                        self.ex.fill_reason = o.reason
+                        got = await self.ex.buy_taker(self.mkt, o, books[other])
+                        if got:
+                            self._action("exit", o, got, now)
+                            self.events("exit", f"Mid favorite take-profit: {lot.title()} reached "
+                                                f"{(1 - ask) * 100:.0f}¢, closed {got:g}")
+                    continue
+                if px >= 0.001:
+                    want = (px, open_n, strat)
+            elif (config.ENABLE_EXITS and config.EXIT_MAKER_TP and config.TAKE_PROFIT > 0 and open_n >= 1
+                    and pos.shares[lot] > 0 and not held and left > 10):
+                avg = pos.cost[lot] / pos.shares[lot]
+                px = self.mkt.floor_price(1 - avg - config.TAKE_PROFIT)
+                ask = books[other].best_ask
+                if 0.01 <= px < 1 and (ask is None or px < ask - 1e-9):
+                    want = (px, open_n, strat)
+            if cur:
+                left_n = self.ex.orders[cur["oid"]]["left"]
+                if want and abs(cur["price"] - want[0]) < 1e-9 and abs(left_n - want[1]) < 1e-9:
+                    continue
+                await self._cancel_tp(lot)
+                if self.ex.live:
+                    continue                                           # re-place after the next fill sync
+            if want and now - self.tp_last.get(lot, 0) >= 2:
+                self.tp_last[lot] = now
+                px, n, strat = want
+                if strat == "midfav":
+                    reason = f"take-profit: closes the {lot} lot once it's worth {(1 - px) * 100:.0f}¢"
+                    note = f"(closes the {lot.title()} lot once it's worth {(1 - px) * 100:.0f}¢)"
+                else:
+                    reason = f"take-profit: {lot} lot, resting bid locks +{config.TAKE_PROFIT * 100:.0f}¢/contract"
+                    note = f"(locks +{config.TAKE_PROFIT * 100:.0f}¢ on the {lot.title()} lot if it fills)"
+                self.ex.fill_reason = reason
+                oid = await self.ex.place_bid(self.mkt, other, px, n, strategy=f"exit-take-profit:{strat or lot}",
+                                              reason=reason, ttl=config.QUOTE_TTL_S, now=now)
+                if oid is not None:
+                    self.tp_orders[lot] = {"oid": oid, "price": px}
+                    self.events("exit", f"Take-profit bid: {n} {other.title()} at {px * 100:.1f}¢ {note}")
 
     def _action(self, kind, o, shares, now):
         self._action_id += 1
@@ -436,6 +570,7 @@ class Engine:
         p = self.p_model
         elapsed, left = now - m.open, m.close - now
         sigma = self.sampler.sigma()
+        snap = ta.snapshot(self.sampler, now, raw, sigma) if raw else None
         trend_z = None
         past = self.sampler.price_at(now - config.TREND_LOOKBACK_S)
         if past and sigma and raw:
@@ -445,14 +580,18 @@ class Engine:
         ask = books[side].best_ask if side else None
         tz = None if trend_z is None or side is None else (trend_z if side == "up" else -trend_z)
         gate_ok, gate_why = (True, "")
-        if trading:
+        if trading and not self.calibrated:
+            nxt = time.strftime("%I:%M %p", time.localtime((int(now) // 900 + 1) * 900)).lstrip("0")
+            gate_ok, gate_why = False, f"calibrating: buys start with the {nxt} window"
+        elif trading:
             gate_ok, gate_why = self.rules.can_enter(now, self.risk.account, sigma)
             if gate_ok:
                 gate_ok, gate_why = self.rules.window_ok(m.ticker)
         book_ok = self.rules.book_ok(books[side]) if side else (False, "no prices")
 
-        def card(key, name, enabled, t_open, t_detail, checks, hold=0):
-            c = {"key": key, "name": name, "side": side, "ask": ask, "p": ps, "progress": 0.0,
+        def card(key, name, enabled, t_open, t_detail, checks, hold=0, sd=None):
+            cs, ca = (sd, books[sd].best_ask) if sd else (side, ask)     # this card's side and ask
+            c = {"key": key, "name": name, "side": cs, "ask": ca, "p": ps if not sd else None, "progress": 0.0,
                  "checks": [{"label": l, "ok": bool(ok), "val": v} for l, ok, v in checks]}
             if not enabled:
                 c.update(state="off", detail="turned off in Settings")
@@ -463,8 +602,8 @@ class Engine:
                                 f"{max(0, config.ENTRY_WAIT_S - (now - pe['placed'])):.0f}s left to fill")
             elif self.setup_entries.get(key, 0) >= config.MAX_ENTRIES_PER_SETUP:
                 c.update(state="in", detail="bought this window")
-            elif not t_open:
-                c.update(state="closed", detail=t_detail)
+            elif not t_open or elapsed < config.EARLIEST_ENTRY_MIN * 60:
+                c.update(state="closed", detail=t_detail if t_open else f"no buys before minute {config.EARLIEST_ENTRY_MIN}")
             elif not all(x["ok"] for x in c["checks"]):
                 miss = next(x["label"] for x in c["checks"] if not x["ok"])
                 c.update(state="watching", detail=f"waiting for: {miss.lower()}")
@@ -473,16 +612,18 @@ class Engine:
                 first = self.scan_since.setdefault(key, now)
                 held = now - first
                 c["progress"] = 1.0 if not hold else min(1.0, held / hold)
-                if hold and held < hold:
+                if trading and not self.calibrated:          # nothing is bought until calibrated: no countdown
+                    c.update(state="blocked", detail=gate_why, progress=0.0)
+                elif hold and held < hold:
                     c.update(state="confirming", detail=f"holding {held:.0f}s of {hold}s")
                 elif trading and not gate_ok:
                     c.update(state="blocked", detail=gate_why)
                 elif self.entry_mode(key) == "patient":
-                    px = self._patient_price(books[side], 0.99)
-                    c.update(state="go", detail=f"bid {side.upper()} at {px * 100:.0f}¢ (no fee)" if px else
-                             f"buy {side.upper()} near {ask * 100:.0f}¢")
+                    px = self._patient_price(books[cs], 0.99)
+                    c.update(state="go", detail=f"bid {cs.upper()} at {px * 100:.0f}¢ (no fee)" if px else
+                             f"buy {cs.upper()} near {ca * 100:.0f}¢")
                 else:
-                    c.update(state="go", detail=f"buy {side.upper()} up to {min(ask + config.MAX_SLIPPAGE, 0.99) * 100:.0f}¢")
+                    c.update(state="go", detail=f"buy {cs.upper()} up to {min(ca + config.MAX_SLIPPAGE, 0.99) * 100:.0f}¢")
             if c["state"] not in ("go", "confirming", "pending"):
                 if c["state"] != "watching":
                     self.scan_since.pop(key, None)
@@ -500,13 +641,16 @@ class Engine:
                               f"{ask * 100:.0f}¢" if ask is not None else "–"),
                              ("Worth it after the fee", ask is not None and ps - ask - fee >= config.MOM_MIN_EDGE,
                               f"{(ps - ask - fee) * 100:+.1f}¢" if ask is not None else "–"),
-                             ("BTC moving its way", tz is None or tz >= 0, "–" if tz is None else f"{tz:+.1f}σ"),
+                             ("BTC moving its way" if not config.MOM_MAX_AGAINST_Z else
+                              f"BTC not moving against it (≥ -{config.MOM_MAX_AGAINST_Z:g}σ)",
+                              tz is None or tz >= -config.MOM_MAX_AGAINST_Z, "–" if tz is None else f"{tz:+.1f}σ"),
                              ("Not a spike", tz is None or tz <= config.MOM_SPIKE_Z, ""),
+                             ("Not overextended (TA)", not (side and ta.overextended(side, snap)), ta.label(snap)),
                              ("Tight spread, enough contracts", book_ok[0], "" if book_ok[0] else book_ok[1])],
                             hold=config.MOM_CONFIRM_S))
             out.append(card("latefav", "Late favorite", config.ENABLE_LATE_FAV,
                             config.LATEFAV_END_S <= left <= config.LATEFAV_START_S,
-                            (f"opens with {config.LATEFAV_START_S // 60} min left" if left > config.LATEFAV_START_S
+                            (f"opens with {config.LATEFAV_START_S // 60}:{config.LATEFAV_START_S % 60:02d} left" if left > config.LATEFAV_START_S
                              else "done for this window"),
                             [(f"Price {config.LATEFAV_MIN_PRICE * 100:.0f}–{config.LATEFAV_MAX_PRICE * 100:.0f}¢",
                               ask is not None and config.LATEFAV_MIN_PRICE <= ask <= config.LATEFAV_MAX_PRICE,
@@ -514,7 +658,20 @@ class Engine:
                              (f"Bot very sure (≥ {strategies.phi(config.LATEFAV_Z):.0%})", ps >= strategies.phi(config.LATEFAV_Z), f"{ps:.0%}"),
                              ("Lead not shrinking fast", tz is None or tz >= -config.LATEFAV_MAX_AGAINST_Z,
                               "–" if tz is None else f"{tz:+.1f}σ"),
+                             *([("Not overextended (TA)", not (side and ta.overextended(side, snap)), ta.label(snap))]
+                               if config.TA_APPLY_LATEFAV else []),
                              ("Tight spread, enough contracts", book_ok[0], "" if book_ok[0] else book_ok[1])]))
+            mf_side = next((s for s in ("up", "down") if books[s].best_ask is not None and
+                            config.MIDFAV_MIN_PRICE - 1e-9 <= books[s].best_ask <= config.MIDFAV_MAX_PRICE + 1e-9), None)
+            mf_show = mf_side or side
+            mf_ask = books[mf_show].best_ask if mf_show else None
+            st, en = config.MIDFAV_START_S, config.MIDFAV_END_S
+            out.append(card("midfav", "Mid favorite", config.ENABLE_MIDFAV, en <= left <= st,
+                            (f"opens with {st // 60}:{st % 60:02d} left" if left > st else "done for this window"),
+                            [(f"Under {st // 60}:{st % 60:02d} left", en <= left <= st, f"{max(0, left):.0f}s"),
+                             (f"Price {config.MIDFAV_MIN_PRICE * 100:.0f}–{config.MIDFAV_MAX_PRICE * 100:.0f}¢",
+                              mf_side is not None, f"{mf_ask * 100:.0f}¢" if mf_ask is not None else "–")],
+                            hold=config.MIDFAV_CONFIRM_S, sd=mf_show))
             if config.ENABLE_FORCED:
                 fa = books[side].best_ask if side else None
                 out.append(card("forced", "Forced bet", True,
@@ -529,6 +686,8 @@ class Engine:
 
     def _idle_note(self, elapsed, left):
         notes = []
+        if elapsed < config.EARLIEST_ENTRY_MIN * 60:
+            return f"no new buys before minute {config.EARLIEST_ENTRY_MIN}"
         if config.ENABLE_MOMENTUM:
             if elapsed < config.MOM_START_MIN * 60:
                 notes.append(f"momentum opens at minute {config.MOM_START_MIN}")
@@ -536,7 +695,7 @@ class Engine:
                 notes.append("momentum: watching")
         if config.ENABLE_LATE_FAV:
             if left > config.LATEFAV_START_S:
-                notes.append(f"late favorite opens with {config.LATEFAV_START_S // 60} min left")
+                notes.append(f"late favorite opens with {config.LATEFAV_START_S // 60}:{config.LATEFAV_START_S % 60:02d} left")
             elif left >= config.LATEFAV_END_S:
                 notes.append("late favorite: watching")
         return "; ".join(notes) or "no setup active right now"
@@ -575,6 +734,6 @@ class Engine:
                 size = min(q.shares, math.floor(budget / q.price))
                 if size >= self.mkt.min_size:
                     self.ex.fill_reason = "maker bid"
-                    oid = await self.ex.place_bid(self.mkt, side, q.price, size)
+                    oid = await self.ex.place_bid(self.mkt, side, q.price, size, now=now)
                     if oid is not None:
                         self.quotes[side] = (oid, q.price, now)

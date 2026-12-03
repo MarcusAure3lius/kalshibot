@@ -38,8 +38,10 @@ def book(top):
 
 async def run(paths):
     config.TRADE_LOG = config.TRADE_LOG.replace("trades.csv", "backtest_trades.csv")
+    config.VAULT_FILE = config.VAULT_FILE.replace("vault.json", "backtest_vault.json")   # never touch the real vault
     quiet = lambda *a, **k: None
     ex = PaperExchange(quiet)
+    ex.vault.reset()
     risk = RiskManager(ex.balance)
     sampler = PriceSampler(halflife_s=config.VOL_HALFLIFE_S)
     engine = Engine(ex, risk, sampler, Basis(), quiet)
@@ -65,10 +67,11 @@ async def run(paths):
             elif k == "resolve" and e["ticker"] in markets:
                 pnl = await ex.settle(markets[e["ticker"]], e["winner"])
                 if pnl is not None:
-                    risk.record(pnl, ex.balance)
+                    risk.record(pnl, ex.balance + ex.vault.locked)
                     results.append(pnl)
     print(f"windows traded: {len(results)}   profitable: {sum(r > 0 for r in results)}")
-    print(f"total P&L: {sum(results):+.2f}   final balance: {ex.balance:.2f}   "
+    print(f"profit locked in the vault: {ex.vault.locked:.2f}   (tradable cash {ex.balance:.2f})")
+    print(f"total P&L: {sum(results):+.2f}   final balance: {ex.balance + ex.vault.locked:.2f}   "
           f"{'HALTED: ' + risk.reason if risk.halted else ''}")
     print(f"per-window detail: {config.TRADE_LOG}")
 
