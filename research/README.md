@@ -9,6 +9,18 @@ where money is made. Run them from this folder (`python download_kalshi.py 288` 
 4. `python model_test.py`: does the bot's Bitcoin model predict outcomes better than Kalshi's own price?
 5. `python favorite_test.py`: does buying the favorite pay, tested on older vs newer windows?
 
+6. `python hourly_download.py 168 trades`, then `python hourly_edge.py`: the hourly ladder (KXBTCD),
+   price accuracy by time left and price, and who makes money on the trade tape.
+
+Hourly results, Nov 27 to Dec 3, 2026 (128 hours; 119M contracts of trades over 100 hours):
+- Favorites at 80-99¢ in the last 20 minutes: +2.6¢ a contract for a resting bid (±0.6¢), +1.2¢
+  buying the ask after the fee. Positive in both the older and the newer half.
+- 30-50 minutes before the close: no clear edge. Prices near 50¢: none at any time.
+- Trade size: trades of 1,000+ contracts lost like small ones. Takers lost about the fee
+  (-0.8¢), makers about broke even (-0.2¢ ±0.2): no visible "smart money" to copy.
+- On the tape, people who took longshots in the last 20 minutes lost 2-3¢ a contract.
+- Caveat: 5 days of a falling market. The hourly bot trades it in paper until there's more.
+
 Results on Nov 25 to 28, 2026 (288 windows, 15 million trades):
 - Kalshi's prices were well calibrated: 70-80¢ contracts won 75% of the time.
 - Patient bidders made about +0.3¢ per contract on average, which isn't clearly above zero.

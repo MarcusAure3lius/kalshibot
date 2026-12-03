@@ -24,6 +24,7 @@ TRADE_LOG = os.path.join(HISTORY_DIR, "trades.csv")          # one row per settl
 JOURNAL_FILE = os.path.join(HISTORY_DIR, "journal.csv")      # one row per fill
 ACTIVITY_FILE = os.path.join(HISTORY_DIR, "activity.jsonl")  # everything the bot did, in order
 STATE_FILE = os.path.join(HISTORY_DIR, "paper_state.json")   # paper balance and open positions
+HOURLY_STATE_FILE = os.path.join(HISTORY_DIR, "hourly_paper.json")   # hourly paper balance and open bets
 VAULT_FILE = os.path.join(HISTORY_DIR, "vault.json")         # locked profits, per mode (never traded)
 CALIBRATION_FILE = os.path.join(HISTORY_DIR, "calibration.json")   # last measured gap to Kalshi's index
 
@@ -55,6 +56,8 @@ def api_base(mode):
     """KALBOT_API_BASE overrides every mode (used by the test suite's simulated Kalshi)."""
     return os.environ.get("KALBOT_API_BASE") or API[mode]
 SERIES = "KXBTC15M"
+HOURLY_SERIES = "KXBTCD"   # hourly BTC "above $X" ladder (bot/hourly.py, paper only)
+HOURLY_POLL_S = 2.0
 WINDOW_SECONDS = 900
 TWAP_SECONDS = 60          # Kalshi averages 60 one-second BRTI prints before the close
 PORT = 8765
@@ -131,6 +134,19 @@ FIELDS = [
     ("NO_TRADE_FIRST_S", 120, "Market maker / lag: skip first (s)", "", "Filters"),
     ("BUY_MIN_PRICE", 0.15, "Market maker / lag: never buy below ($)", "", "Filters"),
     ("BUY_MAX_PRICE", 0.85, "Market maker / lag: never buy above ($)", "", "Filters"),
+
+    # ---- Hourly favorite: Kalshi's hourly BTC ladder, paper money only (bot/hourly.py)
+    ("ENABLE_HOURLY", True, "Hourly favorite (paper only)", "Trades Kalshi's hourly BTC 'above $X' ladder with its own paper money, next to the 15-minute bot, in every mode. In the last minutes of each hour it bids on the favorite closest to the target price and holds it to the end. It never places a real order.", "Hourly"),
+    ("HOURLY_PAPER_BALANCE", 100.0, "Hourly: paper starting balance ($)", "", "Hourly"),
+    ("HOURLY_START_MIN", 20, "Hourly: start with this many minutes left", "In Kalshi's data the favorite tilt showed up in the last 20 minutes, not earlier.", "Hourly"),
+    ("HOURLY_END_S", 60, "Hourly: stop with this many seconds left", "", "Hourly"),
+    ("HOURLY_MIN_PRICE", 0.75, "Hourly: lowest favorite price ($)", "", "Hourly"),
+    ("HOURLY_MAX_PRICE", 0.94, "Hourly: highest favorite price ($)", "Never pays more than this.", "Hourly"),
+    ("HOURLY_TARGET_PRICE", 0.85, "Hourly: pick the strike whose favorite is closest to ($)", "", "Hourly"),
+    ("HOURLY_MAX_SPREAD", 0.03, "Hourly: skip strikes with a spread wider than ($)", "", "Hourly"),
+    ("HOURLY_CONFIRM_S", 10, "Hourly: price must stay in range for (s)", "", "Hourly"),
+    ("HOURLY_WAIT_S", 20, "Hourly: cancel an unfilled bid after (s)", "It may bid again on the next pass while the setup still holds.", "Hourly"),
+    ("HOURLY_CONTRACTS", 1, "Hourly: contracts per trade", "", "Hourly"),
 
     # ---- Technical analysis: computed from the bot's own BTC prices
     ("TA_ENABLE", True, "Skip buys when BTC looks overextended", "After a big run or an extreme RSI, expect some pullback and don't buy in the direction of the run.", "Technical"),

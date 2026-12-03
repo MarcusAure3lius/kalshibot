@@ -81,6 +81,25 @@ Locked money is never traded: every limit and every trade size is worked out fro
 The Account panel shows how much is saved, and `trades.csv` has a `locked` and `vault` column
 for every window.
 
+## Hourly favorite (paper money only)
+
+A second, separate strategy on Kalshi's **hourly** BTC ladder (KXBTCD: "BTC above $X at the top
+of the hour?", about 188 strikes an hour, settled like the 15-minute market on the 60-second
+BRTI average). It runs next to the 15-minute bot with **its own $100 of paper money**, in every
+mode, and can't place a real order. Its panel is "Hourly favorite · paper money" and its
+settings are in the Hourly tab.
+
+Every 2 seconds it finds the current hour's ladder. In the last 20 minutes (not the final
+minute) it picks the strike whose favorite costs closest to 85¢ (75-94¢, spread 3¢ or less),
+waits for it to hold 10 seconds, and bids one cent over the best bid for 1 contract, never paying
+the ask. One trade an hour, held to settlement. Half of each paper win goes to its own vault.
+
+Why: in Kalshi's data for Nov 27 - Dec 3 2026 (128 hours, `research/hourly_edge.py`), favorites
+at 80-99¢ in the last 20 minutes earned about +2.6¢ a contract as a resting bid (±0.6¢),
+positive in both halves of the data. Earlier in the hour and near-50¢ prices showed nothing,
+and no trade size beat the market. It's 5 days of data from a falling market, so treat it as
+a lead, not a proof: judge it by "won" against "avg price" over a few hundred hours.
+
 ## Updates while it runs
 
 - **Settings apply on their own.** Edit `settings.json` (or have someone edit it for you) and the

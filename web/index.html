@@ -67,7 +67,10 @@ body.has-live .btn.kill{display:inline-block}
 .ph .r{margin-left:auto;font-weight:500;letter-spacing:.04em;color:var(--faint)}
 .pb{padding:10px 12px;flex:1;min-height:0;position:relative}
 .c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
-.c-radar{grid-column:1/6;grid-row:span 2} .c-btc{grid-column:6/13} .c-setups{grid-column:6/13}
+.c-radar{grid-column:1/6;grid-row:span 2} .c-btc{grid-column:6/13} .c-setups{grid-column:6/13} .c-hourly{grid-column:1/13}
+.hr-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr) minmax(260px,1.2fr);gap:10px}
+.hr-stat{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted)} .hr-stat b{color:var(--text)}
+.hr-rows{font-size:12px;margin:0;padding:0;list-style:none} .hr-rows li{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--line)}
 .c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
 .c-more{grid-column:1/13}
 canvas{display:block;width:100%}
@@ -342,7 +345,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
 @media (max-width:1200px){
   .c-acct{grid-column:1/7} .c-profit{grid-column:7/13} .c-bet{grid-column:1/7} .c-signal{grid-column:7/13}
-  .c-radar{grid-column:1/13;grid-row:auto} .c-btc,.c-setups{grid-column:1/13}
+  .c-radar{grid-column:1/13;grid-row:auto} .c-btc,.c-setups{grid-column:1/13} .hr-grid{grid-template-columns:1fr}
   .c-tape{grid-column:1/7} .c-blot{grid-column:7/13} .c-perf{grid-column:1/13}
 }
 @media (max-width:760px){
@@ -449,6 +452,11 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
       <span class="r periods" role="group" aria-label="Chart range" id="rangeBtns">
         <button data-r="win" aria-pressed="true">THIS WINDOW</button><button data-r="3600" aria-pressed="false">1H</button><button data-r="14400" aria-pressed="false">4H</button></span></div>
     <div class="pb"><canvas id="priceChart" style="height:250px"></canvas></div>
+  </section>
+
+  <section class="p c-hourly" id="hourlyPanel">
+    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>HOURLY FAVORITE · PAPER MONEY<span class="r" id="hrTxt">–</span></div>
+    <div class="pb hr-grid" id="hourly"></div>
   </section>
 
   <section class="p c-setups">
@@ -839,7 +847,7 @@ function render(){
   signed($("hDelta"), d); $("hDelta").classList.add("v");
   $("hClock").text = clockTxt; $("hClock").className = "v" + (left != null && left <= 60 ? " amb" : "");
 
-  renderAccount(a, L); renderProfit(); renderBet(); renderSignal(); renderSetups();
+  renderAccount(a, L); renderProfit(); renderBet(); renderSignal(); renderSetups(); renderHourly();
   renderFooter(w);
   const top = S.settled && S.settled[0];
   if (top && lastSettled !== null && top.time !== lastSettled) {
@@ -935,6 +943,28 @@ function renderSignal(){
   const key = state === "go" ? s.key + s.side : null;
   if (key && key !== lastSig) chime();
   lastSig = key;
+}
+
+function renderHourly(){
+  const H = S.hourly;
+  if (!H) return;
+  $("hourlyPanel").style.display = H.enabled ? "" : "none";
+  if (!H.enabled) return;
+  const left = H.left != null ? `${Math.floor(H.left / 60)}:${String(H.left % 60).padStart(2, "0")} left` : "";
+  $("hrTxt").text = [H.status.toUpperCase(), left].filter(Boolean).join(" · ");
+  const wr = H.trades ? Math.round(H.wins / H.trades * 100) : null;
+  const card = `<div class="setup${H.status === "bought this hour" ? "" : ""}" data-state="${H.status === "bid resting" ? "pending" : H.pick ? "watching" : "closed"}">
+      <h5>${esc(H.pick ? H.pick.strike : (H.hour || "no ladder open"))}${H.pick ? ` <span class="${H.pick.side === "up" ? "pos" : "neg"}">${H.pick.side === "up" ? "YES" : "NO"} ${Math.round(H.pick.ask * 100)}¢</span>` : ""}</h5>
+      <div class="why">${esc(H.status)}</div>
+      <ul>${(H.checks || []).map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul></div>`;
+  const stats = `<div><div class="big num">${money(H.balance + H.vault)}</div>
+      <div class="hr-stat"><span>trades <b>${H.trades}</b></span><span>won <b>${wr == null ? "–" : wr + "%"}</b></span>
+      <span>avg price <b>${H.avg_price == null ? "–" : Math.round(H.avg_price * 100) + "¢"}</b></span>
+      <span>profit <b class="${H.pnl >= 0 ? "pos" : "neg"}">${H.pnl >= 0 ? "+" : "−"}${money(Math.abs(H.pnl))}</b></span>
+      <span>open <b>${H.open}</b></span><span>started <b>${money(H.start)}</b></span></div>
+      <div class="mut" style="margin-top:6px;font-size:11px">It's working if "won" stays above "avg price" over a few hundred trades.</div></div>`;
+  const rows = (H.recent || []).map(r => `<li><span>${esc(String(r.ticker).replace("KXBTCD-", ""))}</span><span class="${r.pnl >= 0 ? "pos" : "neg"}">${r.pnl >= 0 ? "+" : "−"}${money(Math.abs(r.pnl))}</span></li>`).join("");
+  $("hourly").html = card + stats + `<div><div class="mut" style="font-size:11px;margin-bottom:4px">RECENT HOURS</div><ul class="hr-rows">${rows || '<li><span class="mut">none settled yet</span></li>'}</ul></div>`;
 }
 
 function renderSetups(){

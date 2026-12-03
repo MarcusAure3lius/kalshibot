@@ -29,6 +29,7 @@ ALLOWED = [
     ("GET", r"/markets/[\w.-]+", "Read one market"),
     ("GET", r"/markets/[\w.-]+/orderbook", "Read the order book"),
     ("GET", r"/markets/trades", "Read recent trades"),
+    ("GET", r"/events", "List events (finds the current hourly ladder)"),
     ("GET", r"/exchange/status", "Check Kalshi is open"),
     ("GET", r"/portfolio/balance", "Read your balance"),
     ("GET", r"/portfolio/positions", "Read your positions"),
