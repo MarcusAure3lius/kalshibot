@@ -866,7 +866,9 @@ function render(){
 
 function renderAccount(a, L){
   $("acctLabel").text = L ? `KALSHI ${S.mode.toUpperCase()}` : "PAPER MONEY";
-  $("acctBal").text = money(a.equity);
+  // live/demo: show the same total Kalshi shows (all cash, locked savings included, plus open positions)
+  const real = L && L.cash_total != null ? L.cash_total + (L.portfolio || 0) : null;
+  $("acctBal").text = money(real != null ? real : a.equity);
   const vault = a.vault || 0;
   const inBets = Math.max(0, a.equity - a.balance - vault);
   const saved = ` · saved <b>${money(vault)}</b> (locked)` + (a.vault_pending > 0 ? `, ${money(a.vault_pending)} waiting to move` : "");
