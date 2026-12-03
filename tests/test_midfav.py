@@ -167,3 +167,93 @@ def test_late_favorite_after_a_closed_mid_favorite_gets_no_take_profit():
             await eng._manage_tp(MKT.close - 40, {"up": book(.05, .07), "down": book(.93, .95)}, 40)
             assert not ex.orders and not eng.tp_orders            # late favorite is held to settlement
     asyncio.run(go())
+
+
+# ---------- optional confidence checks (MIDFAV_CONFIDENCE) ----------
+CONF = dict(ONLY_MID, MIDFAV_CONFIDENCE=True, MIDFAV_RISE_MIN=0.01, MIDFAV_MAX_VOL_BP=1.0)
+LOW = {"up": book(.58, .60), "down": book(.40, .42)}       # Up 60c a minute earlier
+HIGH = {"up": book(.80, .82), "down": book(.18, .20)}      # Up 82c a minute earlier
+
+
+def _fill_btc(eng, t0, t1, step_bp=0.0):
+    """1-second BTC prices from t0 to t1. step_bp: size of an up/down zigzag every minute."""
+    import math
+    p = 60000.0
+    for t in range(int(t0), int(t1) + 1):
+        if step_bp and t % 60 == 0:
+            p *= math.exp((1 if (t // 60) % 2 else -1) * step_bp / 1e4)
+        eng.sampler.add(p, now=t)
+
+
+def _run(before, wild=0.0):
+    """Mid favorite with confidence on: Up priced `before` a minute ago, 70c now."""
+    async def go():
+        with cfg(**CONF):
+            ex, eng = _engine_at_minute5()
+            _fill_btc(eng, MKT.close - 1900, MKT.close - 270, wild)
+            await eng.set_market(MKT)
+            await eng.step(MKT.close - 350, 60000.0, before)
+            await eng.step(MKT.close - 345, 60000.0, before)
+            await eng.step(MKT.close - 290, 60000.0, IN)
+            await eng.step(MKT.close - 279, 60000.0, IN)
+            return ex.pos(MKT).shares["up"], eng
+    return asyncio.run(go())
+
+
+def test_confidence_buys_when_price_rose_into_range_and_btc_is_calm():
+    n, eng = _run(LOW)
+    assert n == 1
+    card = next(c for c in eng.setups if c["key"] == "midfav") if eng.setups else None
+    assert card is None or any("rose" in x["label"] for x in card["checks"])
+
+
+def test_confidence_skips_a_side_that_fell_into_range():
+    n, _ = _run(HIGH)
+    assert n == 0
+
+
+def test_confidence_skips_when_btc_is_wild():
+    n, _ = _run(LOW, wild=20.0)          # 20 bp a minute = about 2.6 bp/s
+    assert n == 0
+
+
+def test_confidence_skips_without_a_minute_of_price_history():
+    async def go():
+        with cfg(**CONF):
+            ex, eng = _engine_at_minute5()
+            _fill_btc(eng, MKT.close - 1900, MKT.close - 270)
+            await eng.set_market(MKT)
+            await eng.step(MKT.close - 290, 60000.0, IN)          # bot just started watching
+            await eng.step(MKT.close - 279, 60000.0, IN)
+            assert ex.pos(MKT).shares["up"] == 0
+    asyncio.run(go())
+
+
+def test_confidence_off_by_default():
+    import config
+    assert config.DEFAULTS["MIDFAV_CONFIDENCE"] is False
+
+
+def test_sigma_minutes_ignores_second_to_second_noise():
+    from bot.model import PriceSampler
+    s = PriceSampler()
+    for t in range(0, 1800):
+        s.add(60000.0 * (1.0005 if t % 2 else 1.0), now=t)   # 5 bp flicker every second, flat each minute
+    assert s.sigma() > 1e-5 and s.sigma_minutes(1799) < 1e-6
+
+
+def test_confidence_checks_show_on_the_mid_favorite_card():
+    async def go():
+        with cfg(**CONF):
+            ex, eng = _engine_at_minute5()
+            _fill_btc(eng, MKT.close - 1900, MKT.close - 270)
+            await eng.set_market(MKT)
+            await eng.step(MKT.close - 350, 60000.0, LOW)
+            await eng.step(MKT.close - 290, 60000.0, IN)
+            cards = eng.scan(MKT.close - 290, 60000.0, IN, True)
+            mid = next(c for c in cards if c["key"] == "midfav")
+            labels = {x["label"]: (x["ok"], x["val"]) for x in mid["checks"]}
+            rose = next(v for k, v in labels.items() if k.startswith("Price rose"))
+            calm = next(v for k, v in labels.items() if k.startswith("BTC calm"))
+            assert rose == (True, "+10.0¢") and calm[0] is True
+    asyncio.run(go())

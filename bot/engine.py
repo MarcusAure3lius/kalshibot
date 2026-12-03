@@ -55,6 +55,7 @@ class Engine:
         self.last_action = None           # newest entry/exit, for the dashboard animation
         self._action_id = 0
         self._now = None
+        self.mid_hist = collections.deque(maxlen=400)   # (time, Up mid) for mid favorite's price-rise check
 
     # ---------- window lifecycle ----------
     async def set_market(self, mkt):
@@ -66,6 +67,7 @@ class Engine:
         self.pending, self.tries = {}, {}
         self.tp_orders, self.tp_last = {}, {}
         self.p_up = self.p_model = None
+        self.mid_hist.clear()
         self.exits.reset()
         open_cost = sum(sum(p.cost.values()) for p in self.ex.positions.values())
         self.risk.set_account(self.ex.balance + open_cost)
@@ -133,6 +135,9 @@ class Engine:
             self.risk.halted, self.risk.reason = False, ""          # nonstop: clear old stops
         self.ex.on_fill = self._on_fill
         p = self.estimate(now, raw, books)
+        ub, ua = books["up"].best_bid, books["up"].best_ask
+        if ub is not None and ua is not None:
+            self.mid_hist.append((now, (ub + ua) / 2))
         self.journal.update_markouts(now, self.mkt.ticker, books)
         if not feed_ok:
             await self.pull_quotes()
@@ -201,6 +206,8 @@ class Engine:
             cands += strategies.late_favorite(self.p_model, books, self.mkt, left, trend_z)
         if config.ENABLE_MIDFAV:
             mf = strategies.mid_favorite(books, self.mkt, left)
+            if config.MIDFAV_CONFIDENCE:                # optional: price rose into the range, BTC calm
+                mf = [o for o in mf if all(ok for _, ok, _ in self.midfav_confidence(now, o.side, books))]
             in_range = {o.side for o in mf}
             for side in ("up", "down"):               # in range for MIDFAV_CONFIRM_S straight; leaving resets it
                 if self.rules.confirmed(("midfav", self.mkt.ticker, side), side in in_range, now, config.MIDFAV_CONFIRM_S):
@@ -670,7 +677,8 @@ class Engine:
                             (f"opens with {st // 60}:{st % 60:02d} left" if left > st else "done for this window"),
                             [(f"Under {st // 60}:{st % 60:02d} left", en <= left <= st, f"{max(0, left):.0f}s"),
                              (f"Price {config.MIDFAV_MIN_PRICE * 100:.0f}–{config.MIDFAV_MAX_PRICE * 100:.0f}¢",
-                              mf_side is not None, f"{mf_ask * 100:.0f}¢" if mf_ask is not None else "–")],
+                              mf_side is not None, f"{mf_ask * 100:.0f}¢" if mf_ask is not None else "–"),
+                             *(self.midfav_confidence(now, mf_show, books) if config.MIDFAV_CONFIDENCE and mf_show else [])],
                             hold=config.MIDFAV_CONFIRM_S, sd=mf_show))
             if config.ENABLE_FORCED:
                 fa = books[side].best_ask if side else None
@@ -683,6 +691,30 @@ class Engine:
                                   f"{fa * 100:.0f}¢" if fa is not None else "–")]))
         self.setups = out
         return out
+
+    def _mid_ago(self, now, back, tol=15.0):
+        """Up mid as of `back` seconds ago: the last reading at or before then, if no older than `tol`
+        seconds before it. None if the bot wasn't watching then."""
+        best = None
+        for t, m in self.mid_hist:
+            if now - back - tol <= t <= now - back:
+                best = m
+        return best
+
+    def midfav_confidence(self, now, side, books):
+        """Mid favorite's confidence checks: [(label, ok, value)]."""
+        b, a = books[side].best_bid, books[side].best_ask
+        old = self._mid_ago(now, 60)
+        rise = None
+        if b is not None and a is not None and old is not None:
+            rise = (b + a) / 2 - (old if side == "up" else 1 - old)
+        sig = self.sampler.sigma_minutes(now)
+        bp = sig * 1e4 if sig is not None else None
+        return [(f"Price rose into range (≥ +{config.MIDFAV_RISE_MIN * 100:g}¢ in 1 min)",
+                 rise is not None and rise >= config.MIDFAV_RISE_MIN - 1e-9,
+                 "–" if rise is None else f"{rise * 100:+.1f}¢"),
+                (f"BTC calm (≤ {config.MIDFAV_MAX_VOL_BP:g} bp/s, 1-min moves)",
+                 bp is not None and bp <= config.MIDFAV_MAX_VOL_BP, "–" if bp is None else f"{bp:.2f}")]
 
     def _idle_note(self, elapsed, left):
         notes = []

@@ -69,6 +69,22 @@ class PriceSampler:
     def sigma(self):
         return math.sqrt(self.var_ps) if self.var_ps else None
 
+    def sigma_minutes(self, now, window_s=1800, step_s=60, min_moves=10):
+        """Per-second volatility from BTC's step_s-second moves over the last window_s seconds.
+        Ignores second-to-second noise, so it reads lower than sigma(). None until there's enough data."""
+        pts = {t: p for t, p in self.samples if now - window_s <= t <= now}
+        if not pts:
+            return None
+        end = max(pts)
+        r2 = []
+        t = end
+        while t - step_s in pts:
+            r2.append(math.log(pts[t] / pts[t - step_s]) ** 2)
+            t -= step_s
+        if len(r2) < min_moves:
+            return None
+        return math.sqrt(sum(r2) / len(r2) / step_s)
+
     def twap(self, start, end, min_coverage=0.8):
         pts = [p for t, p in self.samples if start <= t < end]
         if len(pts) < (end - start) * min_coverage:

@@ -10,3 +10,4 @@ journal.csv
 backup/
 .pytest_cache/
 research/data_hourly/
+research/data_midfav/

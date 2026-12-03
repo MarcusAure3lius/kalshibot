@@ -28,3 +28,24 @@ Results on Nov 25 to 28, 2026 (288 windows, 15 million trades):
 - Kalshi's price predicted outcomes better than the bot's model in every part of the
   window, and the model added no information on top of it.
 - No price band or time slot made money consistently on both the older and the newer half of the data.
+
+## Mid favorite: does a "bot confidence" check help? (Dec 3, 2026)
+
+7. `python midfav_download.py 4000`, `python midfav_build.py`, then `python midfav_confidence.py`.
+   Kalshi's 1-minute candles for 4,000 windows (Oct 22 to Dec 3, 2026) plus Coinbase 1-minute BTC.
+
+Mid favorite as it is (first time a side is 65-75¢ with 5 to 1 minutes left, buying the ask):
+- 1,329 trades, won 67.8% at an average 70.2¢ plus a 2¢ fee: **-4.4¢ a contract (±1.3)**.
+  Negative in both halves (-2.1¢ older, -6.7¢ newer). The 98¢ take-profit made no difference.
+- The bot's own model is the wrong confidence check here. Kalshi's price already holds what the
+  model knows, the model was miscalibrated in this band (said 61% when 66% won), and requiring
+  the model to beat the price made results worse (-6.9¢).
+- What did separate winners from losers:
+  - Price rose into the range over the last minute: -2.5¢ vs -7.5¢ when it fell into the range.
+  - BTC calm (under 1.0 bp/s on 1-minute moves): -0.7¢ quiet, -5.0¢ normal, -8.7¢ wild.
+  - Both together: -1.5¢ (±1.8), 646 of the 1,329 trades. Better in both halves, still not positive.
+- A combined score fitted on the older half looked great there (+6.7¢) and lost on the newer half
+  (-7.6¢): overfit, not used.
+- Bidding at the bid with no fee instead of buying the ask is worth about 3¢ a contract on these
+  numbers (an upper bound, since bids don't always fill).
+- These checks are in the bot as `MIDFAV_CONFIDENCE` (off by default).
