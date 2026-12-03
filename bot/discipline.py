@@ -15,7 +15,6 @@ import time
 
 import config
 
-DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 def _ranges(text):
@@ -99,12 +98,6 @@ class Discipline:
     def schedule_ok(self, now):
         d = dt.datetime.fromtimestamp(now)
         minute = d.hour * 60 + d.minute
-        days = [x.strip()[:3].title() for x in config.TRADE_DAYS.split(",") if x.strip()]
-        if days and DAYS[d.weekday()] not in days:
-            return False, f"{DAYS[d.weekday()]} isn't a trading day"
-        hours = _ranges(config.TRADE_HOURS)
-        if hours and not _in_ranges(minute, hours):
-            return False, f"outside trading hours ({config.TRADE_HOURS})"
         if _in_ranges(minute, _ranges(config.BLACKOUTS)):
             return False, "blackout time"
         return True, "open"
@@ -174,7 +167,7 @@ class Discipline:
         if self.relaxed:
             rows.append({"name": "Paper nonstop", "ok": True, "detail": "trades until you press Stop or money runs out"})
         ok, why = self.schedule_ok(now)
-        rows.append({"name": "Schedule", "ok": ok, "detail": why if not ok else f"{config.TRADE_HOURS}, {config.TRADE_DAYS}"})
+        rows.append({"name": "Schedule", "ok": ok, "detail": why if not ok else "every day" + (f", except {config.BLACKOUTS}" if config.BLACKOUTS.strip() else "")})
         cool = now < self.paused_until and not self.relaxed
         rows.append({"name": "Loss streak", "ok": not cool,
                      "detail": (f"paused until {time.strftime('%H:%M', time.localtime(self.paused_until))}" if cool
