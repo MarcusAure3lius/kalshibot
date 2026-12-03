@@ -34,14 +34,15 @@ def book(bid, ask, depth=100):
 # ---------------- schedule & discipline ----------------
 def test_schedule_hours_days_blackouts():
     d = Discipline()
-    with cfg(TRADE_HOURS="09:00-17:00", TRADE_DAYS="Mon,Tue,Wed,Thu,Fri", BLACKOUTS="08:28-08:36,13:58-14:10"):
+    with cfg(BLACKOUTS="08:28-08:36,13:58-14:10"):
         assert d.schedule_ok(WED_10)[0]
-        assert not d.schedule_ok(at(2026, 12, 2, 8, 0))[0]                # before hours
+        assert d.schedule_ok(at(2026, 12, 2, 3, 0))[0]                    # any hour
+        assert d.schedule_ok(at(2026, 12, 3, 10, 0))[0]                   # Thursday
+        assert d.schedule_ok(at(2026, 12, 5, 10, 0))[0]                   # Saturday
         assert not d.schedule_ok(at(2026, 12, 2, 14, 5))[0]               # blackout
-        assert "trading day" in d.schedule_ok(at(2026, 12, 5, 10, 0))[1]  # Saturday
-    with cfg(TRADE_HOURS="22:00-02:00"):                                   # wraps midnight
-        assert d.schedule_ok(at(2026, 12, 2, 23, 30))[0] and d.schedule_ok(at(2026, 12, 2, 1, 0))[0]
-        assert not d.schedule_ok(WED_10)[0]
+    with cfg(BLACKOUTS="23:30-02:59"):                                     # wraps midnight
+        assert not d.schedule_ok(at(2026, 12, 2, 23, 45))[0] and not d.schedule_ok(at(2026, 12, 2, 1, 0))[0]
+        assert d.schedule_ok(WED_10)[0]
 
 
 def test_loss_streak_cooldown_and_weekly_stop():
@@ -164,7 +165,7 @@ def test_momentum_entry_then_take_profit_then_settle():
 
     async def go():
         with cfg(ENTRY_STYLE="instant", ENABLE_MOMENTUM=True, ENABLE_LATE_FAV=False, ENABLE_MAKER=False, MOM_CONFIRM_S=20,
-                 TRADE_HOURS="00:00-23:59", TRADE_DAYS="Mon,Tue,Wed,Thu,Fri,Sat,Sun", BLACKOUTS="",
+                 BLACKOUTS="",
                  VOL_MIN_BP=0.0, MIN_DEPTH=10, PACE_BUDGET=False, TAKE_PROFIT=0.10, SIZING_MODE="fixed"):
             ex = PaperExchange(quiet); risk = RiskManager(ex.balance)
             s = PriceSampler(); s.seed_vol(4e-5)
@@ -467,15 +468,15 @@ def test_auto_entry_switches_when_price_moves_against_fills():
 def test_forced_bet_once_per_window_held_to_settlement_and_counted_separately():
     async def go():
         with cfg(ENABLE_FORCED=True, FORCE_AT_LEFT_S=300, FORCE_SIZE_PCT=0.02, FORCE_MAX_PRICE=0.95,
-                 ENABLE_MOMENTUM=False, ENABLE_LATE_FAV=False, ENABLE_EXITS=True, TRADE_HOURS="09:00-09:01",
-                 BLACKOUTS="", VOL_MIN_BP=0.0):
+                 ENABLE_MOMENTUM=False, ENABLE_LATE_FAV=False, ENABLE_EXITS=True,
+                 BLACKOUTS="00:00-23:59", VOL_MIN_BP=0.0):
             ex, eng = _engine_at_minute5()
             j = Journal(path=os.devnull, load_history=False); eng.journal = j
             await eng.set_market(MKT)
             books = {"up": book(.58, .60), "down": book(.40, .42)}
             await eng.step(MKT.close - 400, 60050.0, books)
             assert ex.pos(MKT).shares["up"] == 0                       # not time yet
-            await eng.step(MKT.close - 290, 60050.0, books)            # outside trading hours: still bets
+            await eng.step(MKT.close - 290, 60050.0, books)            # during a blackout: still bets
             n = ex.pos(MKT).shares["up"]
             assert n >= 1 and n * 0.6 <= 100 * 0.02 + 1               # small, at least one contract
             await eng.step(MKT.close - 280, 60050.0, books)

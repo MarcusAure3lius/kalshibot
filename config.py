@@ -77,9 +77,7 @@ FIELDS = [
     ("GITHUB_TOKEN", "", "GitHub token (only for a private update repo)", "A fine-grained token with read-only Contents access to just this repo. Kept in settings.json on this computer only.", "Account"),
     ("API_TIER", "basic", "Kalshi API tier", "basic, advanced or premier. Sets how fast the bot may send requests.", "Account"),
 
-    # ---- Schedule: when the bot is allowed to open new trades (your computer's local time)
-    ("TRADE_HOURS", "00:00-23:59", "Trading hours", "One or more ranges, e.g. 09:00-12:00,19:00-23:30. Outside these the bot opens nothing new.", "Schedule"),
-    ("TRADE_DAYS", "Mon,Tue,Wed,Thu,Fri,Sat,Sun", "Trading days", "Comma-separated, e.g. Mon,Tue,Wed,Thu,Fri", "Schedule"),
+    # ---- Schedule: the bot trades every day, all day, except the blackout times (your computer's local time)
     ("BLACKOUTS", "08:28-08:36", "Blackout times", "No new trades in these ranges every day. Default skips 8:30 ET US data releases. Add 13:58-14:10 on Fed days.", "Schedule"),
 
     # ---- Entries: the setups
