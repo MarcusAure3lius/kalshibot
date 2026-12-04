@@ -737,7 +737,7 @@ async function loadSettings(){ settings = await fetch("/api/settings").then(r =>
 
 /* ---------- pick which setups trade (green glow = picked) ---------- */
 const PICKS = [["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late favorite", "ENABLE_LATE_FAV"],
-               ["midfav", "Mid favorite", "ENABLE_MIDFAV"]];
+               ["midfav", "Mid favorite", "ENABLE_MIDFAV"], ["forced", "Backup favorite", "ENABLE_FORCED"]];
 const isPicked = key => { const p = PICKS.find(x => x[0] === key); return !!(p && settings && settings.values[p[2]]); };
 function renderPicks(){
   if (!settings) return;
@@ -752,7 +752,7 @@ $("picks").addEventListener("click", async e => {
   if (!r.ok) return toast("Couldn't change it", r.error || "", "bad");
   settings.values = r.values; renderPicks(); renderSetups(); buildSettings();
   const n = PICKS.filter(x => settings.values[x[2]]).length;
-  toast(`${p[1]} ${on ? "picked" : "off"}`, n ? `${n} of 3 setups picked.` : "No setups picked: the bot won't buy anything until you pick one.", n ? "good" : "bad");
+  toast(`${p[1]} ${on ? "picked" : "off"}`, n ? `${n} of ${PICKS.length} setups picked.` : "No setups picked: the bot won't buy anything until you pick one.", n ? "good" : "bad");
 });
 const postSettings = v => fetch("/api/settings", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(v)}).then(r => r.json());
 const valueOf = n => n in draft ? draft[n] : settings.values[n];
