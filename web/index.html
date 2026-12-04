@@ -347,6 +347,35 @@ textarea{min-height:100px;font-size:11px;resize:vertical}
 .toast.out{animation:tout .25s ease both}
 @keyframes tin{from{opacity:0;transform:translateY(6px)}} @keyframes tout{to{opacity:0}}
 dialog{background:var(--panel);color:var(--text);border:1px solid var(--down);border-radius:6px;max-width:420px;padding:18px;font-family:var(--mono);font-size:12px}
+.data-btn{margin:6px 0 6px 10px;align-self:center;border-color:var(--cyan);color:var(--cyan)}
+.dataview{position:fixed;inset:0;z-index:60;background:var(--bg);overflow-y:auto;padding:16px 18px 40px;display:flex;flex-direction:column;gap:12px}
+.dataview[hidden]{display:none}
+.dv-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.dv-head b{font-size:16px;letter-spacing:.06em}.dv-head small{display:block;color:var(--muted);font-size:11px}
+.dv-head-r{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.dv-note{color:var(--muted);font-size:11.5px;line-height:1.5;max-width:900px}
+.dv-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.dv-card{border:1px solid var(--line);border-radius:5px;background:var(--panel2);padding:9px 11px}
+.dv-card .k{color:var(--muted);font-size:10px;letter-spacing:.06em;text-transform:uppercase}
+.dv-card .v{font-size:17px;margin-top:3px;font-variant-numeric:tabular-nums}
+.dv-card small{color:var(--muted);font-size:10px}
+.box2{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:10px 12px}
+.dv-split{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:720px){.dv-split{grid-template-columns:1fr}}
+.dv-bars{display:flex;align-items:flex-end;gap:2px;height:120px;margin-top:10px}
+.dv-bars .col{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:3px;position:relative}
+.dv-bars .bar{width:70%;border-radius:1px;min-height:1px}
+.dv-bars .lb{font-size:8px;color:var(--faint)}
+.dv-tablewrap{overflow:hidden}
+.dv-scroll{overflow:auto;max-height:46vh;margin-top:8px}
+.dv-table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.dv-table th{position:sticky;top:0;background:var(--panel2);color:var(--muted);font-weight:600;text-align:right;padding:5px 7px;border-bottom:1px solid var(--line);font-size:10px;letter-spacing:.03em}
+.dv-table td{text-align:right;padding:4px 7px;border-bottom:1px solid var(--line2)}
+.dv-table td.l,.dv-table th.l{text-align:left}
+.dv-table tr:hover td{background:var(--panel2)}
+.dv-table .pos{color:var(--up)}.dv-table .neg{color:var(--down)}
+.dv-table .tag{font-size:9px;padding:1px 5px;border-radius:3px;background:var(--panel2);border:1px solid var(--line)}
+.dv-empty{color:var(--muted);font-size:12px;padding:20px;text-align:center}
 dialog::backdrop{background:#000C}
 dialog h2{margin:0 0 8px;font-size:13px;letter-spacing:.1em;color:var(--down)}
 dialog p,dialog ul{color:var(--muted)}
@@ -384,6 +413,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 <div class="livebar">LIVE // ORDERS USE REAL MONEY FROM YOUR KALSHI ACCOUNT</div>
 <header class="bar">
   <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small>KALSHI // BTC 15M</small></div></div>
+  <button class="btn data-btn" id="openData" title="Every trade logged: value, timing, conditions, and whether stops and take-profits helped">DATA</button>
   <div class="hstats num">
     <div class="hs"><div class="k">BTC</div><div class="v" id="hBtc">–</div></div>
     <div class="hs"><div class="k">TARGET</div><div class="v amb" id="hTgt">–</div></div>
@@ -405,6 +435,29 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
   </div>
 </header>
 <div class="alert" id="alert" role="alert"><span id="alertText"></span><button id="alertClose">DISMISS</button></div>
+
+<section class="dataview" id="dataView" hidden aria-hidden="true">
+  <div class="dv-head">
+    <div><b>DATA</b><small>every trade logged on this computer</small></div>
+    <div class="dv-head-r">
+      <span class="note" id="dataShareState"></span>
+      <button class="btn" id="dataExport" title="Download every logged trade as a spreadsheet">EXPORT CSV</button>
+      <button class="btn" id="dataShare" title="Share your results with the group">SHARING…</button>
+      <button class="btn" id="closeData">CLOSE</button>
+    </div>
+  </div>
+  <div class="dv-note">This log lives only on this computer. It records each trade so the bot can be tuned: the price paid, how much time was left, the bot&rsquo;s estimate against Kalshi&rsquo;s price, how volatile BTC was, and whether the stop loss and take-profit helped or hurt.</div>
+  <div class="dv-cards" id="dataSummary"></div>
+  <div class="dv-cards" id="dataExits"></div>
+  <div class="dv-split">
+    <div class="box2"><div class="ph"><i></i>PROFIT BY HOUR OF DAY</div><div id="dataHours" class="dv-bars"></div></div>
+    <div class="box2"><div class="ph"><i></i>PROFIT BY DAY OF WEEK</div><div id="dataDays" class="dv-bars"></div></div>
+  </div>
+  <div class="box2 dv-tablewrap">
+    <div class="ph"><i></i>EVERY TRADE<span class="r" id="dataCount"></span></div>
+    <div class="dv-scroll"><table class="dv-table" id="dataTable"></table></div>
+  </div>
+</section>
 
 <main class="grid">
   <!-- money strip -->
@@ -561,6 +614,26 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
   <p>Live mode places real orders on your Kalshi account.</p>
   <ul><li>No single order over <span id="lcTrade"></span> of the bot's bankroll</li><li>At most <span id="lcWindow"></span> per 15-minute window</li><li>Stops for the day after losing <span id="lcDaily"></span></li><li>Press STOP or CANCEL ALL any time. Open positions still settle.</li></ul>
   <div class="row"><button class="btn" id="lcCancel">CANCEL</button><button class="btn danger" id="lcGo">START LIVE</button></div>
+</dialog>
+
+<dialog id="shareConfirm">
+  <h2 id="scTitle">SHARE YOUR RESULTS WITH THE GROUP?</h2>
+  <p id="scBody1">If you turn this on, this bot will send your trading data to the shared group dashboard that the bot&rsquo;s owner runs. This is so you and the group can compare results in one place.</p>
+  <p><b>What gets sent, after every window:</b></p>
+  <ul>
+    <li>Your bot&rsquo;s version and mode (paper, demo or live)</li>
+    <li>Your account balance and your profit or loss</li>
+    <li>Each trade: setup, side, price, time and result</li>
+  </ul>
+  <p id="scBody2">It is sent to the address set in <b>Settings &rsaquo; Account &rsaquo; Group reporting</b>. It is <b>off</b> unless you turn it on, and you can turn it off any time. Leaving it off changes nothing else about how the bot works.</p>
+  <div class="row"><button class="btn" id="scNo">NO, KEEP IT PRIVATE</button><button class="btn" id="scNext">CONTINUE…</button></div>
+</dialog>
+
+<dialog id="shareConfirm2">
+  <h2>CONFIRM: SEND MY DATA</h2>
+  <p>Second and final check. Turning this on means your <b>account balance, profit or loss, and every trade</b> will be sent from this computer to the group dashboard after each window, until you turn it off.</p>
+  <p>Only do this if you understand and agree that the group will see your results.</p>
+  <div class="row"><button class="btn" id="sc2No">CANCEL</button><button class="btn danger" id="sc2Yes">YES, SHARE MY DATA</button></div>
 </dialog>
 
 <div class="offline" id="offline"><div><strong>CONNECTION LOST</strong>Check that the kalbot start window is still open. Reconnecting…</div></div>
@@ -866,6 +939,26 @@ function openDrawer(o){
   if (o) { buildSettings(); loadPresets(); $("closeSettings").focus(); }
 }
 $("openSettings").onclick = () => openDrawer(true);
+$("openData").onclick = () => openData(true);
+$("closeData").onclick = () => openData(false);
+$("dataExport").onclick = exportData;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && dataOpen) openData(false); });
+
+// sharing: a double, plain-language opt-in before any data leaves this computer
+async function setShare(on){
+  const r = await postSettings({SHARE_RESULTS: on});
+  if (r && r.ok !== false) { if (settings) settings.values.SHARE_RESULTS = on; renderData(); buildSettings && buildSettings(); }
+  toast(on ? "Sharing on" : "Sharing off", on ? "Your results now go to the group dashboard." : "Your results stay on this computer.", on ? "good" : "");
+}
+$("dataShare").onclick = () => {
+  const on = settings && settings.values && settings.values.SHARE_RESULTS;
+  if (on) { if (confirm("Stop sharing your results with the group?")) setShare(false); return; }
+  $("shareConfirm").showModal();
+};
+$("scNo").onclick = () => $("shareConfirm").close();
+$("scNext").onclick = () => { $("shareConfirm").close(); $("shareConfirm2").showModal(); };
+$("sc2No").onclick = () => $("shareConfirm2").close();
+$("sc2Yes").onclick = () => { $("shareConfirm2").close(); setShare(true); };
 $("closeSettings").onclick = $("scrim").onclick = () => openDrawer(false);
 document.addEventListener("keydown", e => { if (e.key === "Escape") openDrawer(false); });
 /* F = full screen on/off (not while typing in a box) */
@@ -932,6 +1025,7 @@ function render(){
   if (w) { renderOdds(w); drawRadar(w, left, clockTxt, d); }
   drawBtc();
   renderFlow(); renderTapeTbl(); renderBlotter(); renderRules(); renderPerf(); renderSystem(); renderSettled();
+  if (dataOpen) renderData();
   const sig = S.setups && S.setups.find(x => x.state === "go");
   document.title = `${sig ? "▲ BUY " + sig.side.toUpperCase() + " " : ""}${S.trading ? "●" : "○"} ${clockTxt} | kalbot`;
   favicon(sig ? C.up : S.trading ? (S.mode === "live" ? C.down : C.cyan) : C.faint);
@@ -1172,6 +1266,98 @@ function renderPerf(){
     (e.why ? ` · switched today: ${e.why}` : "")).join(" · ");
   $("exitsTxt").html = (ex.length ? "Early exits: " + ex.map(([k, n]) => `${n} ${k.replace("-", " ")}`).join(", ") : "No early exits yet.") +
     (E ? `<br>Entries: ${esc(E)}` : "");
+}
+
+/* ---------- Data view: every trade logged, on this computer ---------- */
+const DOW = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+let dataOpen = false;
+function openData(on){
+  dataOpen = on;
+  const v = $("dataView");
+  v.hidden = !on; v.setAttribute("aria-hidden", String(!on));
+  if (on) renderData();
+}
+function card(k, v, cls, sub){
+  return `<div class="dv-card"><div class="k">${esc(k)}</div><div class="v ${cls || ""}">${v}</div>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`;
+}
+function renderData(){
+  if (!dataOpen || !S) return;
+  const P = S.perf || {}, T = S.trades || [];
+  const entries = T.filter(t => t.kind === "entry");
+  // summary cards
+  const wr = P.win_rate == null ? "–" : pct(P.win_rate, 0);
+  $("dataSummary").innerHTML = [
+    card("Settled windows", P.windows ?? 0),
+    card("Win rate", wr, P.win_rate >= 0.5 ? "pos" : ""),
+    card("Total P&L", money(P.total, true), P.total > 0 ? "pos" : P.total < 0 ? "neg" : ""),
+    card("Avg / window", P.expectancy == null ? "–" : money(P.expectancy, true), P.expectancy > 0 ? "pos" : P.expectancy < 0 ? "neg" : ""),
+    card("Logged trades", T.length, "", `${entries.length} entries`),
+    card("Best / worst", `${money(P.best, true)} / ${money(P.worst, true)}`),
+  ].join("");
+  // exit effectiveness
+  const ee = P.exit_effect || [];
+  $("dataExits").innerHTML = ee.length
+    ? ee.map(e => card(e.kind + " exits",
+        `${money(e.pnl, true)}`,
+        e.pnl > 0 ? "pos" : e.pnl < 0 ? "neg" : "",
+        `${e.verdict} · ${e.count} times · saved ${e.saved}, cost ${e.cost}`)).join("")
+    : card("Exits", "none yet", "", "stop/take-profit effect shows here once they fire");
+  // bars
+  bars("dataHours", (P.by_hour || []).map((v, i) => [String(i), v, (P.by_hour_n || [])[i] || 0]));
+  bars("dataDays", (P.by_weekday || []).map((v, i) => [DOW[i], v, (P.by_weekday_n || [])[i] || 0]));
+  // table
+  $("dataCount").textContent = `${T.length} shown, newest first`;
+  const head = ["Time", "Setup", "", "Side", "Paid", "Min left", "Bot%", "Kalshi", "Edge", "Vol bp", "Spread", "Dist bp", "+30s", "Result"];
+  const rows = T.map(t => {
+    const cls = t.pnl > 0 ? "pos" : t.pnl < 0 ? "neg" : "";
+    const dt = t.time ? new Date(t.time * 1000) : null;
+    const tm = dt ? dt.toLocaleString(undefined, {month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "–";
+    return `<tr>
+      <td class="l">${esc(tm)}</td>
+      <td class="l">${esc(t.setup || "")}</td>
+      <td class="l"><span class="tag">${t.kind === "exit" ? "exit" : "entry"}</span></td>
+      <td class="l ${t.side === "up" ? "pos" : "neg"}">${(t.side || "").toUpperCase()}</td>
+      <td>${t.price == null ? "–" : (t.price * 100).toFixed(0) + "¢"}</td>
+      <td>${t.mins_left == null ? "–" : t.mins_left.toFixed(1)}</td>
+      <td>${t.p_side == null ? "–" : (t.p_side * 100).toFixed(0) + "%"}</td>
+      <td>${t.kalshi == null ? "–" : (t.kalshi * 100).toFixed(0) + "¢"}</td>
+      <td class="${t.edge > 0 ? "pos" : t.edge < 0 ? "neg" : ""}">${t.edge == null ? "–" : (t.edge * 100).toFixed(0)}</td>
+      <td>${t.vol_bp == null ? "–" : t.vol_bp.toFixed(1)}</td>
+      <td>${t.spread == null ? "–" : (t.spread * 100).toFixed(0) + "¢"}</td>
+      <td>${t.dist_bp == null ? "–" : t.dist_bp.toFixed(0)}</td>
+      <td class="${t.mo30 > 0 ? "pos" : t.mo30 < 0 ? "neg" : ""}">${t.mo30 == null ? "–" : t.mo30.toFixed(1)}</td>
+      <td class="${cls}">${t.pnl == null ? "–" : money(t.pnl, true)}</td>
+    </tr>`;
+  }).join("");
+  $("dataTable").innerHTML = T.length
+    ? `<thead><tr>${head.map((h, i) => `<th class="${i < 4 ? "l" : ""}">${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody>`
+    : `<tbody><tr><td class="dv-empty" colspan="14">No settled trades yet. Once the bot trades and a window settles, every trade shows here with its full context.</td></tr></tbody>`;
+  // sharing button state
+  const on = settings && settings.values && settings.values.SHARE_RESULTS;
+  $("dataShare").textContent = on ? "SHARING: ON" : "SHARE RESULTS";
+  $("dataShare").style.borderColor = on ? "var(--up)" : "";
+  $("dataShareState").textContent = on ? "your results are shared with the group" : "private to this computer";
+}
+function bars(id, data){
+  const max = Math.max(1, ...data.map(d => Math.abs(d[1])));
+  $(id).innerHTML = data.map(([lb, v, n]) => {
+    const h = Math.round(Math.abs(v) / max * 100);
+    const col = v > 0 ? "var(--up)" : v < 0 ? "var(--down)" : "var(--line)";
+    return `<div class="col" title="${esc(lb)}: ${money(v, true)} over ${n} window${n === 1 ? "" : "s"}">
+      <div class="bar" style="height:${h}%;background:${col}"></div><div class="lb">${esc(lb)}</div></div>`;
+  }).join("");
+}
+function exportData(){
+  const T = S && S.trades || [];
+  if (!T.length) return toast("Nothing to export", "No settled trades yet.", "bad");
+  const cols = ["time", "ticker", "setup", "kind", "side", "price", "shares", "mins_left", "p_side",
+                "kalshi", "edge", "vol_bp", "spread", "dist_bp", "hour", "weekday", "reason", "mo30", "pnl", "held_pnl"];
+  const esc2 = v => v == null ? "" : /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  const csv = [cols.join(",")].concat(T.map(t => cols.map(c => esc2(t[c])).join(","))).join("\n");
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([csv], {type: "text/csv"}));
+  a.download = `kalbot-trades-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
 }
 
 function renderSystem(){

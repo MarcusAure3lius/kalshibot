@@ -21,6 +21,7 @@ from bot.model import PriceSampler
 from bot.recorder import Recorder
 from bot.risk import RiskManager
 from bot.hourly import HourlyPaper
+from bot import report
 
 
 class Bot:
@@ -137,6 +138,18 @@ class Bot:
         n = len(self.ex.positions)
         self.event("info", f"Restored paper account: balance ${self.ex.balance:.2f}, "
                            f"{len(self.ex.settled)} settled windows" + (f", {n} open bet{'s' * (n > 1)}" if n else ""))
+
+    async def _report_window(self, ticker, pnl):
+        """If the person opted in (SHARE_RESULTS + endpoint), send this window's summary. Never raises."""
+        if not report.enabled() or not self.session:
+            return
+        try:
+            mode = "paper" if not self.ex.live else self.ex_mode
+            balance = self.ex.balance + self.ex.vault.locked
+            trades = [t for t in self.journal.recent(50) if t.get("ticker") == ticker]
+            await report.send(self.session, ticker, mode, balance, pnl, trades, log=self.event)
+        except Exception:
+            pass                                             # reporting must never affect trading
 
     def _save_paper(self):
         if self.ex.live:
@@ -451,6 +464,7 @@ class Bot:
                     self._save_paper()
                     self.event("settle", f"{mkt.ticker} settled {winner.title()}: "
                                          f"{'+' if pnl >= 0 else '-'}${abs(pnl):.2f}{off}")
+                    await self._report_window(mkt.ticker, pnl)
                 return
             await asyncio.sleep(15)
         self.event("warn", f"{mkt.ticker} not settled after 30 min")
@@ -596,6 +610,7 @@ class Bot:
             out.update({
                 "btc_hist": list(self.btc_hist),
                 "perf": self.journal.stats(),
+                "trades": self.journal.recent(300),
                 "periods": self.journal.periods(now, "paper" if not self.ex.live else self.ex_mode),
                 "settled": list(reversed(rows)),
                 "equity": list(self.equity),

@@ -56,6 +56,7 @@ class Engine:
         self._action_id = 0
         self._now = None
         self.mid_hist = collections.deque(maxlen=400)   # (time, Up mid) for mid favorite's price-rise check
+        self._ctx = None
 
     # ---------- window lifecycle ----------
     async def set_market(self, mkt):
@@ -119,10 +120,43 @@ class Engine:
             self.p_up = self.p_model
         return self.p_up
 
+    def _snap_context(self, now, raw, books):
+        """Remember the trade-quality readings at this instant, so a fill in this step can be
+        logged with the value, timing and market conditions it happened in."""
+        sigma = self.sampler.sigma()
+        left = self.mkt.close - now
+        self._ctx = {"now": now, "raw": raw, "books": books, "left": left,
+                     "p_up": self.p_up, "p_model": self.p_model,
+                     "vol_bp": round(sigma * config.VOL_MULT * 1e4, 2) if sigma else None,
+                     "dist_bp": round((raw - self.strike_proxy) / self.strike_proxy * 1e4, 1)
+                     if self.strike_proxy else None}
+
     def _on_fill(self, f):
         if self._now is not None:
             f.setdefault("time", self._now)    # engine clock, so backtests and markouts line up
+        self._attach_context(f)
         self.journal.add_fill(f)
+
+    def _attach_context(self, f):
+        c = getattr(self, "_ctx", None)
+        if not c:
+            return
+        side = f["side"]
+        book = c["books"][side] if c.get("books") else None
+        p_up = c.get("p_up")
+        p_side = None if p_up is None else (p_up if side == "up" else 1 - p_up)
+        ask = book.best_ask if book else None
+        bid = book.best_bid if book else None
+        lt = time.localtime(f.get("time", c["now"]))
+        f.setdefault("mins_left", round(c["left"] / 60, 2) if c.get("left") is not None else None)
+        f.setdefault("p_side", round(p_side, 3) if p_side is not None else None)
+        f.setdefault("kalshi", round(ask, 2) if ask is not None else None)
+        f.setdefault("edge", round(p_side - f["price"], 3) if p_side is not None else None)
+        f.setdefault("vol_bp", c.get("vol_bp"))
+        f.setdefault("spread", round(ask - bid, 3) if ask is not None and bid is not None else None)
+        f.setdefault("dist_bp", c.get("dist_bp"))
+        f.setdefault("hour", lt.tm_hour)
+        f.setdefault("weekday", lt.tm_wday)
 
     # ---------- main step ----------
     async def step(self, now, raw, books, feed_ok=True):
@@ -139,6 +173,7 @@ class Engine:
         if ub is not None and ua is not None:
             self.mid_hist.append((now, (ub + ua) / 2))
         self.journal.update_markouts(now, self.mkt.ticker, books)
+        self._snap_context(now, raw, books)
         if not feed_ok:
             await self.pull_quotes()
             self.entry_note = "price feed stale, standing aside"

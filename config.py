@@ -77,6 +77,8 @@ FIELDS = [
     ("UPDATE_REPO", "", "Update source (GitHub owner/repo)", "Leave blank to use the one that came with the bot.", "Account"),
     ("GITHUB_TOKEN", "", "GitHub token (only for a private update repo)", "A fine-grained token with read-only Contents access to just this repo. Kept in settings.json on this computer only.", "Account"),
     ("API_TIER", "basic", "Kalshi API tier", "basic, advanced or premier. Sets how fast the bot may send requests.", "Account"),
+    ("SHARE_RESULTS", False, "Group reporting: share my results", "Off unless you turn it on from the Data tab, which asks you to confirm twice first. When on, after each window this bot sends its version, mode, balance, profit/loss and each trade to the address below, so the group can compare results in one place. Turn it off any time to stop sending.", "Account"),
+    ("REPORT_ENDPOINT", "", "Group reporting: address", "Where shared results are sent (an https URL the group's dashboard provides). Blank means nothing is sent even if sharing is on. Only the data listed above is sent, and only from this computer.", "Account"),
 
     # ---- Schedule: the bot trades every day, all day, except the blackout times (your computer's local time)
     ("BLACKOUTS", "08:28-08:36", "Blackout times", "No new trades in these ranges every day. Default skips 8:30 ET US data releases. Add 13:58-14:10 on Fed days.", "Schedule"),

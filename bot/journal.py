@@ -69,7 +69,9 @@ class Journal:
                 self._write(f)
 
     # ---------- persistence ----------
-    FIELDS = ["time", "ticker", "strategy", "side", "shares", "price", "fee", "taker", "reason", "mo5", "mo30", "pnl"]
+    CONTEXT = ["mins_left", "p_side", "kalshi", "edge", "vol_bp", "spread", "dist_bp", "hour", "weekday"]
+    FIELDS = (["time", "ticker", "strategy", "side", "shares", "price", "fee", "taker", "reason"]
+              + CONTEXT + ["mo5", "mo30", "pnl"])
 
     def _write(self, f):
         try:
@@ -98,11 +100,14 @@ class Journal:
                 with open(self.path) as fh:
                     for r in csv.DictReader(fh):
                         try:
-                            f = {k: r[k] for k in self.FIELDS}
+                            f = {k: r.get(k) for k in self.FIELDS}
                             for k in ("time", "shares", "price", "fee"):
                                 f[k] = float(f[k])
-                            for k in ("mo5", "mo30", "pnl"):
-                                f[k] = float(f[k]) if f[k] not in ("", None) else None
+                            for k in ("mo5", "mo30", "pnl", "mins_left", "p_side", "kalshi",
+                                      "edge", "vol_bp", "spread", "dist_bp"):
+                                f[k] = float(f[k]) if f.get(k) not in ("", None) else None
+                            for k in ("hour", "weekday"):
+                                f[k] = int(float(f[k])) if f.get(k) not in ("", None) else None
                             f["taker"] = str(f["taker"]) == "True"
                             f["historic"] = True
                             self.fills.append(f)
@@ -194,7 +199,57 @@ class Journal:
                 exits[f["strategy"].split(":")[0][5:]] += 1
         out["exits"] = dict(exits)
         hours = [0.0] * 24
+        hours_n = [0] * 24
         for x in w:
-            hours[time.localtime(x["time"] - 900).tm_hour] += x["pnl"]
+            hh = time.localtime(x["time"] - 900).tm_hour
+            hours[hh] += x["pnl"]
+            hours_n[hh] += 1
         out["by_hour"] = [round(h, 2) for h in hours]
+        out["by_hour_n"] = hours_n
+        days = [0.0] * 7
+        days_n = [0] * 7
+        for x in w:
+            dd = time.localtime(x["time"] - 900).tm_wday
+            days[dd] += x["pnl"]
+            days_n[dd] += 1
+        out["by_weekday"] = [round(d, 2) for d in days]
+        out["by_weekday_n"] = days_n
+        out["exit_effect"] = self.exit_effect()
         return out
+
+    def exit_effect(self):
+        """For each exit kind (stop, take-profit, ...), how it did against simply holding to
+        settlement. An exit fill's own settled P&L IS its effect vs holding: 1 Down + 1 Up pays a
+        fixed $1, so a positive number means that exit saved money, negative means it cost money."""
+        agg = defaultdict(lambda: {"count": 0, "pnl": 0.0, "saved": 0, "cost": 0})
+        for f in self.fills:
+            st = f.get("strategy", "")
+            if not st.startswith("exit-") or f.get("pnl") is None:
+                continue
+            kind = st.split(":")[0][5:]            # exit-hard-stop:midfav -> hard-stop
+            a = agg[kind]
+            a["count"] += 1
+            a["pnl"] += f["pnl"]
+            a["saved" if f["pnl"] > 0 else "cost"] += 1
+        return [{"kind": k, "count": v["count"], "pnl": round(v["pnl"], 2),
+                 "saved": v["saved"], "cost": v["cost"],
+                 "verdict": ("helped" if v["pnl"] > 0.01 else "hurt" if v["pnl"] < -0.01 else "even")}
+                for k, v in sorted(agg.items(), key=lambda kv: kv[1]["pnl"])]
+
+    def recent(self, n=200):
+        """Settled fills, newest first, with their trade context, for the Data tab's table.
+        Entry fills carry held_pnl = their own settled result, i.e. what holding to settlement paid."""
+        rows = []
+        for f in self.fills:
+            if f.get("pnl") is None:
+                continue
+            is_exit = f.get("strategy", "").startswith("exit-")
+            rows.append({"time": f.get("time"), "ticker": f.get("ticker"), "setup": root(f.get("strategy", "")),
+                         "kind": "exit" if is_exit else "entry", "side": f.get("side"),
+                         "price": f.get("price"), "shares": f.get("shares"),
+                         "mins_left": f.get("mins_left"), "p_side": f.get("p_side"), "kalshi": f.get("kalshi"),
+                         "edge": f.get("edge"), "vol_bp": f.get("vol_bp"), "spread": f.get("spread"),
+                         "dist_bp": f.get("dist_bp"), "hour": f.get("hour"), "weekday": f.get("weekday"),
+                         "reason": f.get("reason"), "mo30": f.get("mo30"), "pnl": f.get("pnl"),
+                         "held_pnl": None if is_exit else f.get("pnl")})
+        return rows[::-1][:n]
