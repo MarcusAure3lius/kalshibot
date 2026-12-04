@@ -467,25 +467,61 @@ def test_auto_entry_switches_when_price_moves_against_fills():
         assert eng.entry_mode("momentum") == "instant" and "against fills" in eng.auto_off["momentum"][1]
 
 
-def test_forced_bet_once_per_window_held_to_settlement_and_counted_separately():
+FORCE = dict(ENABLE_FORCED=True, FORCE_AT_LEFT_S=120, FORCE_MIN_PRICE=0.85, FORCE_MAX_PRICE=0.95,
+             FORCE_CONFIRM_S=0, FORCE_SIZE_PCT=0.02, ENABLE_MOMENTUM=False, ENABLE_LATE_FAV=False,
+             ENABLE_MIDFAV=False, ENABLE_EXITS=True, BLACKOUTS="00:00-23:59", VOL_MIN_BP=0.0)
+FAV = {"up": book(.89, .91), "down": book(.09, .11)}       # Up is the favorite at 91¢ (in 85-95¢)
+
+
+def test_backup_favorite_buys_only_in_last_2_min_once_held_and_counted_separately():
     async def go():
-        with cfg(ENABLE_FORCED=True, FORCE_AT_LEFT_S=300, FORCE_SIZE_PCT=0.02, FORCE_MAX_PRICE=0.95,
-                 ENABLE_MOMENTUM=False, ENABLE_LATE_FAV=False, ENABLE_EXITS=True,
-                 BLACKOUTS="00:00-23:59", VOL_MIN_BP=0.0):
+        with cfg(**FORCE):
             ex, eng = _engine_at_minute5()
             j = Journal(path=os.devnull, load_history=False); eng.journal = j
             await eng.set_market(MKT)
-            books = {"up": book(.58, .60), "down": book(.40, .42)}
-            await eng.step(MKT.close - 400, 60050.0, books)
-            assert ex.pos(MKT).shares["up"] == 0                       # not time yet
-            await eng.step(MKT.close - 290, 60050.0, books)            # during a blackout: still bets
+            await eng.step(MKT.close - 300, 60050.0, FAV)               # 5 min left: too early
+            assert ex.pos(MKT).shares["up"] == 0
+            await eng.step(MKT.close - 90, 60050.0, FAV)                # inside last 2 min
             n = ex.pos(MKT).shares["up"]
-            assert n >= 1 and n * 0.6 <= 100 * 0.02 + 1               # small, at least one contract
-            await eng.step(MKT.close - 280, 60050.0, books)
+            assert n >= 1
+            await eng.step(MKT.close - 80, 60050.0, FAV)
             assert ex.pos(MKT).shares["up"] == n                        # once per window
-            await eng.step(MKT.close - 270, 60200.0, {"up": book(.90, .92), "down": book(.08, .10)})
-            assert ex.pos(MKT).shares["down"] == 0                      # never exited early
             await ex.settle(MKT, "up"); j.on_settle(ex.settled[-1])
             row = next(r for r in j.stats()["by_strategy"] if r["name"] == "forced")
-            assert row["won"] == 1 and row["done"] == 1 and row["win_rate"] == 1.0
+            assert row["won"] == 1 and row["done"] == 1
+    asyncio.run(go())
+
+
+def test_backup_favorite_skips_a_favorite_outside_85_95():
+    async def go():
+        with cfg(**FORCE):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            await eng.step(MKT.close - 90, 60050.0, {"up": book(.70, .72), "down": book(.28, .30)})  # 72¢: below band
+            assert ex.pos(MKT).shares["up"] == 0
+            await eng.step(MKT.close - 80, 60050.0, {"up": book(.97, .99), "down": book(.01, .03)})  # 99¢: above band
+            assert ex.pos(MKT).shares["up"] == 0
+    asyncio.run(go())
+
+
+def test_backup_favorite_stands_aside_if_a_setup_already_bought():
+    async def go():
+        with cfg(**FORCE):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            eng.setup_entries["momentum"] = 1                          # a real setup already fired this window
+            await eng.step(MKT.close - 90, 60050.0, FAV)               # last 2 min: backup must stay out
+            assert ex.pos(MKT).shares["up"] == 0 and ex.pos(MKT).shares["down"] == 0
+    asyncio.run(go())
+
+
+def test_backup_favorite_waits_the_confirm_window():
+    async def go():
+        with cfg(**dict(FORCE, FORCE_CONFIRM_S=2)):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            await eng.step(MKT.close - 90, 60050.0, FAV)                # first sight, not held yet
+            assert ex.pos(MKT).shares["up"] == 0
+            await eng.step(MKT.close - 87, 60050.0, FAV)                # 3s later: held long enough
+            assert ex.pos(MKT).shares["up"] >= 1
     asyncio.run(go())

@@ -349,13 +349,22 @@ class Engine:
         if not (config.LATEFAV_END_S <= left <= config.FORCE_AT_LEFT_S) or self.setup_entries.get("forced") \
                 or self.tries.get("forced", 0) >= 3 or now < self.cooldown.get(("forced", "any"), 0):
             return
-        side = "up" if p >= 0.5 else "down"
-        ask = books[side].best_ask
-        if ask is None or ask > config.FORCE_MAX_PRICE:
-            self.tries["forced"] = 3
-            self.events("info", f"Forced bet skipped: {side} costs {ask * 100:.0f}¢, over the limit" if ask else
-                                "Forced bet skipped: no price")
+        # only if nothing was bought this window, by any real setup or already held
+        pos = self.ex.pos(self.mkt)
+        if pos.shares["up"] or pos.shares["down"] or any(self.setup_entries.get(s) for s in ("momentum", "latefav", "midfav")):
             return
+        up_mid = ((books["up"].best_bid or 0) + (books["up"].best_ask or 0)) / 2   # the market favorite = the pricier side
+        side = "up" if up_mid >= 0.5 else "down"
+        ask = books[side].best_ask
+        if ask is None:
+            return
+        if ask > config.FORCE_MAX_PRICE:
+            self.tries["forced"] = 3
+            self.events("info", f"Backup favorite skipped: {side} costs {ask * 100:.0f}¢, over {config.FORCE_MAX_PRICE * 100:.0f}¢")
+            return
+        inband = ask >= config.FORCE_MIN_PRICE                                     # favorite sitting in 85-95¢
+        if not self.rules.confirmed(("forced", self.mkt.ticker, side), inband, now, config.FORCE_CONFIRM_S):
+            return                                                                 # wait for it to hold the range
         unit = ask + self.mkt.fees.per_share(ask)
         shares = max(1, math.floor(self.risk.account * config.FORCE_SIZE_PCT / unit))
         if shares * unit > self.ex.balance:
@@ -364,8 +373,8 @@ class Engine:
             return
         pw = p if side == "up" else 1 - p
         o = strategies.TakerOrder("forced", side, float(shares), min(0.99, round(ask + config.MAX_SLIPPAGE, 4)), ask,
-                                  pw - ask, f"best guess {side} ({pw:.0%}), {left:.0f}s left")
-        self.events("signal", f"Forced bet: buy {shares} {side.title()} at about {ask * 100:.0f}¢ ({o.reason})")
+                                  pw - ask, f"backup favorite {side} at {ask * 100:.0f}¢, {left:.0f}s left")
+        self.events("signal", f"Backup favorite: buy {shares} {side.title()} at about {ask * 100:.0f}¢ ({o.reason})")
         self.ex.fill_reason = o.reason
         got = await self.ex.buy_taker(self.mkt, o, books[side])
         self.cooldown[("forced", "any")] = now + 5
@@ -609,6 +618,7 @@ class Engine:
         if not m or now >= m.close or books is None:
             self.setups = out
             return out
+        pos = self.ex.pos(m)
         p = self.p_model
         elapsed, left = now - m.open, m.close - now
         sigma = self.sampler.sigma()
@@ -717,12 +727,15 @@ class Engine:
                             hold=config.MIDFAV_CONFIRM_S, sd=mf_show))
             if config.ENABLE_FORCED:
                 fa = books[side].best_ask if side else None
-                out.append(card("forced", "Forced bet", True,
-                                config.LATEFAV_END_S <= left <= config.FORCE_AT_LEFT_S,
-                                (f"bets with {config.FORCE_AT_LEFT_S // 60}:{config.FORCE_AT_LEFT_S % 60:02d} left" if left > config.FORCE_AT_LEFT_S
-                                 else "done for this window"),
-                                [(f"Best guess: {side.upper()} ({ps:.0%})", True, ""),
-                                 (f"Price at most {config.FORCE_MAX_PRICE * 100:.0f}¢", fa is not None and fa <= config.FORCE_MAX_PRICE,
+                bought = (pos.shares["up"] or pos.shares["down"] or
+                          any(self.setup_entries.get(s) for s in ("momentum", "latefav", "midfav")))
+                out.append(card("forced", "Backup favorite", True,
+                                config.LATEFAV_END_S <= left <= config.FORCE_AT_LEFT_S and not bought,
+                                (f"only in the last {config.FORCE_AT_LEFT_S // 60}:{config.FORCE_AT_LEFT_S % 60:02d}" if left > config.FORCE_AT_LEFT_S
+                                 else "a setup already bought" if bought else "done for this window"),
+                                [("Nothing bought yet this window", not bought, "bought" if bought else "clear"),
+                                 (f"Favorite {config.FORCE_MIN_PRICE * 100:.0f}-{config.FORCE_MAX_PRICE * 100:.0f}¢ ({side.upper()})",
+                                  fa is not None and config.FORCE_MIN_PRICE <= fa <= config.FORCE_MAX_PRICE,
                                   f"{fa * 100:.0f}¢" if fa is not None else "–")]))
         self.setups = out
         return out
