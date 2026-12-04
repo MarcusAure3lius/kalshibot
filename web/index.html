@@ -625,7 +625,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
     <li>Your account balance and your profit or loss</li>
     <li>Each trade: setup, side, price, time and result</li>
   </ul>
-  <p id="scBody2">It is sent to the address set in <b>Settings &rsaquo; Account &rsaquo; Group reporting</b>. It is <b>off</b> unless you turn it on, and you can turn it off any time. Leaving it off changes nothing else about how the bot works.</p>
+  <p id="scBody2">It is saved to a file on this computer (<b>reports.jsonl</b> in your history folder), and if a group address is set in <b>Settings &rsaquo; Account &rsaquo; Group reporting</b>, it is also sent there. It is <b>off</b> unless you turn it on, and you can turn it off any time. Leaving it off changes nothing else about how the bot works.</p>
   <div class="row"><button class="btn" id="scNo">NO, KEEP IT PRIVATE</button><button class="btn" id="scNext">CONTINUE…</button></div>
 </dialog>
 
@@ -1336,7 +1336,7 @@ function renderData(){
   const on = settings && settings.values && settings.values.SHARE_RESULTS;
   $("dataShare").textContent = on ? "SHARING: ON" : "SHARE RESULTS";
   $("dataShare").style.borderColor = on ? "var(--up)" : "";
-  $("dataShareState").textContent = on ? "your results are shared with the group" : "private to this computer";
+  $("dataShareState").textContent = on ? "results saved to reports.jsonl" + (settings.values.REPORT_ENDPOINT ? " and sent to the group" : "") : "private to this computer";
 }
 function bars(id, data){
   const max = Math.max(1, ...data.map(d => Math.abs(d[1])));

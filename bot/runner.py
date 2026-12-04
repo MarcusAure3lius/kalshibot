@@ -141,7 +141,7 @@ class Bot:
 
     async def _report_window(self, ticker, pnl):
         """If the person opted in (SHARE_RESULTS + endpoint), send this window's summary. Never raises."""
-        if not report.enabled() or not self.session:
+        if not report.sharing_on():
             return
         try:
             mode = "paper" if not self.ex.live else self.ex_mode

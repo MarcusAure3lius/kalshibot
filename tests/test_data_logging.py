@@ -76,9 +76,10 @@ def test_by_weekday_present(tmp_path):
 
 # ---------- reporting is gated on explicit consent ----------
 @pytest.fixture(autouse=True)
-def reset_report(monkeypatch):
+def reset_report(monkeypatch, tmp_path):
     monkeypatch.setattr(config, "SHARE_RESULTS", False, raising=False)
     monkeypatch.setattr(config, "REPORT_ENDPOINT", "", raising=False)
+    monkeypatch.setattr(config, "REPORTS_FILE", str(tmp_path / "reports.jsonl"), raising=False)
     report._warned = False
     yield
 
@@ -96,10 +97,28 @@ def test_enabled_needs_both_consent_and_endpoint(monkeypatch):
     assert report.enabled() is True
 
 
-def test_send_does_nothing_without_consent():
+def test_send_does_nothing_without_consent(monkeypatch):
+    import os, json
     async def go():
         sent = await report.send(object(), "W", "paper", 100.0, 1.0, [])
-        assert sent is None                                 # not enabled -> never touches the network
+        assert sent is None                                 # sharing off -> nothing written or sent
+        assert not os.path.exists(config.REPORTS_FILE)
+    asyncio.run(go())
+
+
+def test_sharing_on_writes_a_local_text_line_with_no_endpoint(monkeypatch):
+    import json
+    monkeypatch.setattr(config, "SHARE_RESULTS", True, raising=False)
+    async def go():
+        r = await report.send(None, "W-1", "paper", 56.89, -1.25, [{"side": "up"}])
+        assert r == "local"                                 # saved to file, nothing sent
+        lines = open(config.REPORTS_FILE).read().strip().splitlines()
+        assert len(lines) == 1
+        rec = json.loads(lines[0])
+        assert rec["window"] == "W-1" and rec["pnl"] == -1.25 and rec["mode"] == "paper"
+        # a second window appends, not overwrites
+        await report.send(None, "W-2", "paper", 57.0, 0.1, [])
+        assert len(open(config.REPORTS_FILE).read().strip().splitlines()) == 2
     asyncio.run(go())
 
 
@@ -108,9 +127,11 @@ def test_send_refuses_non_https(monkeypatch):
     monkeypatch.setattr(config, "REPORT_ENDPOINT", "http://insecure.example/in", raising=False)
     msgs = []
 
+    import os
     async def go():
         ok = await report.send(object(), "W", "paper", 100.0, 1.0, [], log=lambda k, m: msgs.append(m))
-        assert ok is False and any("https" in m for m in msgs)
+        assert ok == "local" and any("https" in m for m in msgs)   # bad endpoint -> still saved to the file
+        assert os.path.exists(config.REPORTS_FILE)
     asyncio.run(go())
 
 
