@@ -98,7 +98,7 @@ class Discipline:
     def schedule_ok(self, now):
         d = dt.datetime.fromtimestamp(now)
         minute = d.hour * 60 + d.minute
-        if _in_ranges(minute, _ranges(config.BLACKOUTS)):
+        if config.USE_BLACKOUTS and _in_ranges(minute, _ranges(config.BLACKOUTS)):
             return False, "blackout time"
         return True, "open"
 
@@ -167,7 +167,7 @@ class Discipline:
         if self.relaxed:
             rows.append({"name": "Paper nonstop", "ok": True, "detail": "trades until you press Stop or money runs out"})
         ok, why = self.schedule_ok(now)
-        rows.append({"name": "Schedule", "ok": ok, "detail": why if not ok else "every day" + (f", except {config.BLACKOUTS}" if config.BLACKOUTS.strip() else "")})
+        rows.append({"name": "Schedule", "ok": ok, "detail": why if not ok else ("every day" + (f", except {config.BLACKOUTS}" if config.USE_BLACKOUTS and config.BLACKOUTS.strip() else ", all hours"))})
         cool = now < self.paused_until and not self.relaxed
         rows.append({"name": "Loss streak", "ok": not cool,
                      "detail": (f"paused until {time.strftime('%H:%M', time.localtime(self.paused_until))}" if cool

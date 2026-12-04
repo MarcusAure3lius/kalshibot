@@ -43,6 +43,8 @@ def test_schedule_hours_days_blackouts():
     with cfg(BLACKOUTS="23:30-02:59"):                                     # wraps midnight
         assert not d.schedule_ok(at(2026, 12, 2, 23, 45))[0] and not d.schedule_ok(at(2026, 12, 2, 1, 0))[0]
         assert d.schedule_ok(WED_10)[0]
+    with cfg(BLACKOUTS="23:30-02:59", USE_BLACKOUTS=False):                # toggle off: trades at any hour
+        assert d.schedule_ok(at(2026, 12, 2, 23, 45))[0] and d.schedule_ok(at(2026, 12, 2, 1, 0))[0]
 
 
 def test_loss_streak_cooldown_and_weekly_stop():

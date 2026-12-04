@@ -1236,7 +1236,7 @@ function renderRules(){
 // plain-English reason and fix for each rule, shown when that rule blocks trading
 const RULE_HELP = {
   "Schedule": ["It's a blackout time, so the bot opens nothing new until it ends. Open trades are still held.",
-    "Settings > Schedule > Blackout times. Remove or shorten the range."],
+    "Settings > Schedule: turn off “Use blackout times” to trade at any hour, or shorten the range."],
   "Loss streak": ["Several losing windows came in a row, so the bot is sitting out for a cooldown. It starts again on its own at the time shown.",
     "Settings > Discipline > “Pause after this many losing windows in a row” (raise it) or \u201cPause length (minutes)\u201d (lower it)."],
   "Daily result": ["Today's loss (or profit lock) hit its limit, so the bot is done for the day. It resets at midnight.",

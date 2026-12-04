@@ -81,7 +81,8 @@ FIELDS = [
     ("REPORT_ENDPOINT", "", "Group reporting: address", "Where shared results are sent (an https URL the group's dashboard provides). Blank means nothing is sent even if sharing is on. Only the data listed above is sent, and only from this computer.", "Account"),
 
     # ---- Schedule: the bot trades every day, all day, except the blackout times (your computer's local time)
-    ("BLACKOUTS", "08:28-08:36", "Blackout times", "No new trades in these ranges every day. Default skips 8:30 ET US data releases. Add 13:58-14:10 on Fed days.", "Schedule"),
+    ("USE_BLACKOUTS", True, "Use blackout times", "When off, the bot ignores the blackout times below and may trade at any hour. Turn it off to let the bot trade overnight.", "Schedule"),
+    ("BLACKOUTS", "08:28-08:36", "Blackout times", "No new trades in these ranges every day. Default skips 8:30 ET US data releases. Add 13:58-14:10 on Fed days. Ignored while “Use blackout times” is off.", "Schedule"),
 
     # ---- Entries: the setups
     ("EARLIEST_ENTRY_MIN", 3, "No new buys before this minute of the window", "Applies to every setup. 3 = nothing is bought in the first 3 minutes; exits still run.", "Entries"),
