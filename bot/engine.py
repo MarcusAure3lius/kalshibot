@@ -588,6 +588,16 @@ class Engine:
                 ask = books[other].best_ask
                 if 0.01 <= px < 1 and (ask is None or px < ask - 1e-9):
                     want = (px, open_n, strat)
+            # Universal 99¢ take-profit: every open lot gets a resting bid that closes it once its
+            # side reaches TP_PRICE. Applied where the +$TAKE_PROFIT exit can't (strong favorites,
+            # whose +10¢ target is unreachable) or doesn't run (held setups), so it never shadows the
+            # existing exit. Mid favorite uses its own branch above.
+            if config.TP_PRICE > 0 and strat != "midfav" and open_n >= 1 and pos.shares[lot] > 0 and left > 10:
+                avg = pos.cost[lot] / pos.shares[lot]
+                if held or avg > config.TP_PRICE - config.TAKE_PROFIT:
+                    tp_px = self.mkt.floor_price(1 - config.TP_PRICE + 1e-9)
+                    if tp_px >= 0.001 and (want is None or tp_px > want[0]):
+                        want = (tp_px, open_n, strat)
             if cur:
                 left_n = self.ex.orders[cur["oid"]]["left"]
                 if want and abs(cur["price"] - want[0]) < 1e-9 and abs(left_n - want[1]) < 1e-9:
@@ -602,8 +612,8 @@ class Engine:
                     reason = f"take-profit: closes the {lot} lot once it's worth {(1 - px) * 100:.0f}¢"
                     note = f"(closes the {lot.title()} lot once it's worth {(1 - px) * 100:.0f}¢)"
                 else:
-                    reason = f"take-profit: {lot} lot, resting bid locks +{config.TAKE_PROFIT * 100:.0f}¢/contract"
-                    note = f"(locks +{config.TAKE_PROFIT * 100:.0f}¢ on the {lot.title()} lot if it fills)"
+                    reason = f"take-profit: closes the {lot} lot once it's worth {(1 - px) * 100:.0f}¢"
+                    note = f"(closes the {lot.title()} lot once it's worth {(1 - px) * 100:.0f}¢)"
                 self.ex.fill_reason = reason
                 oid = await self.ex.place_bid(self.mkt, other, px, n, strategy=f"exit-take-profit:{strat or lot}",
                                               reason=reason, ttl=config.QUOTE_TTL_S, now=now)

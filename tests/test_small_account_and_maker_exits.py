@@ -123,14 +123,16 @@ def test_stop_loss_pulls_the_take_profit_bid_first():
     asyncio.run(go())
 
 
-def test_late_favorite_gets_no_take_profit_bid():
+def test_late_favorite_gets_the_99c_take_profit_bid():
     async def go():
-        with cfg(ENABLE_EXITS=True, EXIT_MAKER_TP=True, EXIT_LATE_FAV=False, **BASE):
+        with cfg(ENABLE_EXITS=True, EXIT_MAKER_TP=True, EXIT_LATE_FAV=False, TP_PRICE=0.99, **BASE):
             ex, eng = _engine_at_minute5()
             await eng.set_market(MKT)
             ex._record_fill(MKT, "up", 5, .88, "latefav", taker=False)
             await eng._manage_tp(MKT.close - 120, {"up": book(.88, .90), "down": book(.10, .12)}, 120)
-            assert not eng.tp_orders and not ex.orders
+            # held late favorite gets no +10¢ exit, but every setup now gets the 99¢ take-profit:
+            # a 1¢ bid on the other side that closes it if its side reaches 99¢.
+            assert len(ex.orders) == 1 and abs(eng.tp_orders["up"]["price"] - 0.01) < 1e-9
     asyncio.run(go())
 
 

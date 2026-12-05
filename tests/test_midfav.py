@@ -152,11 +152,11 @@ def test_live_bid_filled_just_before_cancel_counts_and_blocks_a_second_buy():
     run(go())
 
 
-def test_late_favorite_after_a_closed_mid_favorite_gets_no_take_profit():
+def test_late_favorite_after_a_closed_mid_favorite_gets_the_99c_take_profit():
     from bot.exits import entry_strategy
 
     async def go():
-        with cfg(**ONLY_MID):
+        with cfg(**dict(ONLY_MID, TP_PRICE=0.99)):
             ex, eng = _engine_at_minute5()
             await eng.set_market(MKT)
             ex._record_fill(MKT, "down", 1, 0.70, "midfav", taker=False)
@@ -165,7 +165,9 @@ def test_late_favorite_after_a_closed_mid_favorite_gets_no_take_profit():
             pos = ex.pos(MKT)
             assert entry_strategy(pos, "down") == "latefav"
             await eng._manage_tp(MKT.close - 40, {"up": book(.05, .07), "down": book(.93, .95)}, 40)
-            assert not ex.orders and not eng.tp_orders            # late favorite is held to settlement
+            # every setup now gets the 99¢ take-profit: a 1¢ bid on the up side closes the late
+            # favorite if its (down) side reaches 99¢.
+            assert len(ex.orders) == 1 and abs(eng.tp_orders["down"]["price"] - 0.01) < 1e-9
     asyncio.run(go())
 
 

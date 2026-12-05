@@ -152,3 +152,25 @@ def test_disabled_coin_does_nothing():
     with cfg(**dict(BASE, ENABLE_ETH=False)):
         asyncio.run(b.step(FakeKalshi(LADDER), FeeSchedule(), _T(600)))
         assert b.pending is None and b.state()["enabled"] is False
+
+
+def test_99c_take_profit_pairs_a_held_position():
+    b, ev = _eth()
+    with cfg(**dict(BASE, TP_PRICE=0.99)):
+        k = FakeKalshi([dict(m) for m in LADDER])
+        asyncio.run(b.step(k, FeeSchedule(), _T(600)))
+        tk, side, px = b.pending["ticker"], b.pending["side"], b.pending["price"]
+        k.trades = [{"trade_id": "e", "ticker": tk, "taker_side": "no" if side == "up" else "yes",
+                     "yes_price_dollars": f"{(px if side == 'up' else 1 - px) - 0.01:.2f}",
+                     "no_price_dollars": f"{(1 - px if side == 'up' else px) + 0.01:.2f}", "count": 5,
+                     "created_time": "2030-03-17T17:40:00Z"}]
+        asyncio.run(b.step(k, FeeSchedule(), _T(590)))              # entry fills
+        assert "KXETHD-30MAR1717" in b.entered
+        for m in k.markets:                                        # held side jumps to 99¢
+            if m["ticker"] == tk:
+                m["yes_bid_dollars"], m["yes_ask_dollars"] = ("0.9900", "0.9900") if side == "up" else ("0.0100", "0.0100")
+        k.trades = []
+        asyncio.run(b.step(k, FeeSchedule(), _T(400)))             # rests the 99¢ take-profit bid
+        asyncio.run(b.step(k, FeeSchedule(), _T(399)))             # it cross-fills
+        pos = b.ex.pos(b.markets[tk])
+        assert pos.shares["up"] >= 1 and pos.shares["down"] >= 1    # paired -> profit locked in

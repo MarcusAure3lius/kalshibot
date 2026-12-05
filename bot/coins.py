@@ -21,7 +21,7 @@ import config
 from bot.exchange import PaperExchange, position_from_dict, position_to_dict
 from bot.kalshi import parse_market
 from bot.vault import Vault
-from bot.hourly import side_prices, _f, _label, _ts
+from bot.hourly import side_prices, _f, _label, _ts, _side_ask
 
 COINS = [("ETH", "KXETHD"), ("SOL", "KXSOLD"), ("XRP", "KXXRPD")]
 
@@ -62,6 +62,8 @@ class CoinFav:
         self.pending = None                               # paper resting bid
         self.real = None                                  # real resting bid
         self.real_hold = {}                               # ticker -> (Market, side, event)
+        self.tp = {}                                      # ticker -> resting 99¢ take-profit bid (paper)
+        self.real_tp = {}                                 # ticker -> resting 99¢ take-profit bid (real)
         self.since, self.seen = {}, set()
         self.view = {"status": "starting", "hour": None, "left": None, "pick": None, "checks": []}
         self.last_warn = 0.0
@@ -195,6 +197,10 @@ class CoinFav:
         p = pick(ms, left, self.target(), config.MULTICOIN_TOLERANCE, config.MULTICOIN_MAX_SPREAD,
                  config.MULTICOIN_START_MIN, config.MULTICOIN_END_S)
         self._show(event, left, p, now)
+        if live is not None:
+            await self._manage_tp_real(live, now)
+        else:
+            await self._manage_tp_paper(self.ex, ms, now)
         resting = self.real if live is not None else self.pending
         if not can_place or event in self.entered or resting or not p:
             if not p:
@@ -267,6 +273,71 @@ class CoinFav:
             await ex.cancel(pe["oid"])
         if why != "filled":
             self.event("info", f"bid at {pe['price'] * 100:.0f}¢ canceled ({why})")
+
+    # ---- 99¢ take-profit on a held position ----
+    async def _manage_tp_paper(self, ex, ms, now):
+        if config.TP_PRICE <= 0:
+            return
+        pxw = round(1 - config.TP_PRICE, 4)
+        for tk, pos in list(ex.positions.items()):
+            up, dn = pos.shares["up"], pos.shares["down"]
+            side = "up" if up - dn > 1e-9 else "down" if dn - up > 1e-9 else None
+            cur = self.tp.get(tk)
+            if side is None:
+                if cur and cur["oid"] in ex.orders:
+                    await ex.cancel(cur["oid"])
+                self.tp.pop(tk, None)
+                continue
+            other = "down" if side == "up" else "up"
+            mk = self.markets.get(tk)
+            if not mk or mk.close - now < 1:
+                continue
+            m = next((x for x in ms if x["ticker"] == tk), None)
+            if cur and cur["oid"] in ex.orders and m:
+                oa = _side_ask(m, other)
+                if oa is not None:
+                    ex.cross_fill(cur["oid"], types.SimpleNamespace(best_ask=oa, ask_levels=lambda oa=oa: [(oa, 1e9)]))
+            if cur and cur["oid"] not in ex.orders:
+                self.tp.pop(tk, None)
+                cur = None
+            if not cur:
+                p = mk.floor_price(pxw)
+                if p >= 0.001:
+                    ex.fill_reason = f"{int(config.TP_PRICE * 100)}¢ take-profit"
+                    oid = await ex.place_bid(mk, other, p, int(abs(up - dn) + 1e-9),
+                                             strategy=f"exit-take-profit:{self.mode_tag}", reason="take-profit", now=now)
+                    self.tp[tk] = {"oid": oid, "price": p}
+            self._save()
+
+    async def _manage_tp_real(self, live, now):
+        if config.TP_PRICE <= 0:
+            return
+        pxw = round(1 - config.TP_PRICE, 4)
+        for tk, (mk, side, event) in list(self.real_hold.items()):
+            if now >= getattr(mk, "close", 0):
+                continue
+            other = "down" if side == "up" else "up"
+            pos = live.pos(mk)
+            open_n = int(pos.shares[side] - pos.shares[other] + 1e-9)
+            cur = self.real_tp.get(tk)
+            if cur and cur["oid"] not in live.orders:
+                self.real_tp.pop(tk, None)
+                cur = None
+            if open_n < 1:
+                if cur:
+                    try:
+                        await live.cancel(cur["oid"])
+                    except Exception:
+                        pass
+                    self.real_tp.pop(tk, None)
+                continue
+            if not cur:
+                p = mk.floor_price(pxw)
+                if p >= 0.001:
+                    oid = await live.place_bid(mk, other, p, open_n, strategy=f"exit-take-profit:{self.mode_tag}",
+                                               reason="take-profit", ttl=max(60, int(mk.close - now)), now=now)
+                    if oid is not None:
+                        self.real_tp[tk] = {"oid": oid, "price": p}
 
     async def _settle_due(self, ex, client, now):
         for tk, p in list(ex.positions.items()):

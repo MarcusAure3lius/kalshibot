@@ -124,7 +124,7 @@ FIELDS = [
     ("MIDFAV_CONFIDENCE", False, "Mid favorite: confidence checks", "Two extra checks before mid favorite buys, from a study of 1,329 windows (Oct 22 to Dec 3, 2026): its side's price must have risen into the range over the last minute, and BTC must be calm. Trades that passed both lost about 1.5¢ a contract instead of 4.4¢. Still not profitable on that data.", "Entries"),
     ("MIDFAV_RISE_MIN", 0.01, "Mid favorite: price rise over the last minute, at least ($)", "Its side's price now minus a minute ago. 0.01 = up at least 1¢. Sides that fell into the range won less often than their price said.", "Entries"),
     ("MIDFAV_MAX_VOL_BP", 1.0, "Mid favorite: skip if BTC is wilder than (bp/s, 1-minute moves)", "Measured from BTC's 1-minute moves over the last 30 minutes, so it reads lower than the Filters volatility number. Above 1.0, mid favorite lost about 9¢ a contract.", "Entries"),
-    ("MIDFAV_TAKE_PROFIT", 0.98, "Mid favorite: take profit when its side reaches ($, 0 = hold to the end)", "Rests a bid on the other side right after buying (no fee): at 0.98 that's a 2¢ bid, so it closes the moment its side is worth 98¢ or more. Works even with Manage exits off. Mid favorite then sits out the rest of the window.", "Entries"),
+    ("MIDFAV_TAKE_PROFIT", 0.99, "Mid favorite: take profit when its side reaches ($, 0 = hold to the end)", "Rests a bid on the other side right after buying (no fee): at 0.98 that's a 2¢ bid, so it closes the moment its side is worth 98¢ or more. Works even with Manage exits off. Mid favorite then sits out the rest of the window.", "Entries"),
     ("ENABLE_FORCED", True, "Backup favorite", "If no setup bought this window, buy the market favorite once it sits at 85-95¢ in the last 2 minutes and holds there for 2 seconds. Held to the end. Shown as 'forced' in the stats, separate from the real setups. In Live this uses real money.", "Entries"),
     ("FORCE_AT_LEFT_S", 120, "Backup favorite: only inside this many seconds left", "120 = the last 2 minutes of the window.", "Entries"),
     ("FORCE_SIZE_PCT", 0.02, "Backup favorite: size (fraction of account)", "0.02 = 2%. At least 1 contract.", "Entries"),
@@ -225,7 +225,8 @@ FIELDS = [
 
     # ---- Exits
     ("ENABLE_EXITS", True, "Manage exits", "Close positions early on take-profit, stop-loss or trailing stop by buying the other side, which locks the result.", "Exits"),
-    ("TAKE_PROFIT", 0.10, "Take profit at (+$ per contract)", "", "Exits"),
+    ("TP_PRICE", 0.99, "Take profit: close any position when its side reaches ($)", "Every setup, paper or real: right after a buy it rests a bid on the other side at 1 minus this (a 1¢ bid at 0.99), so the position closes the moment its side is worth this. That pairs the position, locking the profit, with no fee. 0 = off.", "Exits"),
+    ("TAKE_PROFIT", 0.10, "Take profit at (+$ per contract)", "The 15-minute setups also lock in at least this much profit per contract when the math beats the 99¢ close above.", "Exits"),
     ("EXIT_MAKER_TP", True, "Take profit with a resting bid (no fee)", "Right after a buy, rests a bid on the other side at the price that locks in the take-profit, instead of paying the ask once it's reached. Makers pay no fee and no spread, about 2¢ a contract saved. Stop-loss, trailing and time stops still buy at the ask.", "Exits"),
     ("STOP_LOSS", 0.12, "Stop loss at (-$ per contract)", "", "Exits"),
     ("TRAIL_STOP", 0.06, "Trailing stop ($, 0 = off)", "After a gain of at least this much, exit if it gives back this much from its best.", "Exits"),
