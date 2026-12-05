@@ -67,7 +67,7 @@ body.has-live .btn.kill{display:inline-block}
 .ph .r{margin-left:auto;font-weight:500;letter-spacing:.04em;color:var(--faint)}
 .pb{padding:10px 12px;flex:1;min-height:0;position:relative}
 .c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
-.c-radar{grid-column:1/6;grid-row:span 2} .c-btc{grid-column:6/13} .c-setups{grid-column:6/13} .c-hourly{grid-column:1/13}
+.c-radar{grid-column:1/6;grid-row:span 2} .c-btc{grid-column:6/13} .c-setups{grid-column:6/13} .c-hourly{grid-column:1/13} .c-coins{grid-column:1/13}
 .hr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .hr-stat{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted)} .hr-stat b{color:var(--text)}
 .hr-rows{font-size:12px;margin:0;padding:0;list-style:none} .hr-rows li{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--line)}
@@ -390,6 +390,27 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--down);bo
 .rel-chip i{font-style:normal;color:var(--faint);font-size:9px;margin-left:3px}
 .rel-mech{font-size:10.5px;color:var(--text);line-height:1.5;margin-top:6px;max-width:820px}
 .rel-gap{font-size:10.5px;color:var(--muted);line-height:1.5;margin-top:12px;padding-top:9px;border-top:1px dashed var(--line);max-width:820px}
+.coins-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
+.coin{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--panel2);opacity:.55;transition:opacity .15s,border-color .15s}
+.coin.on{opacity:1;border-color:var(--cyan)}
+.coin-h{display:flex;align-items:center;gap:8px}
+.coin-h b{font-size:14px;letter-spacing:.03em}
+.coin-h .st{margin-left:auto;font-size:9.5px;letter-spacing:.08em;color:var(--muted)}
+.coin-tags{display:flex;gap:6px;margin:7px 0}
+.coin-tags button{font-size:10px;letter-spacing:.05em;padding:3px 9px;border-radius:3px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+.coin-tags button.sel{color:var(--text);border-color:var(--text)}
+.coin-tags button[data-v="on"].sel{color:#02140C;background:var(--up);border-color:var(--up)}
+.coin-tags button[data-v="real"].sel{color:#1A0306;background:var(--down);border-color:var(--down)}
+.coin-dial{margin:8px 0 4px}
+.coin-dial .lab{display:flex;justify-content:space-between;font-size:10px;color:var(--muted);margin-bottom:3px}
+.coin-dial .lab b{color:var(--cyan);font-size:12px}
+.coin-dial input[type=range]{width:100%;accent-color:var(--cyan)}
+.coin-stat{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:10.5px;margin:7px 0}
+.coin-stat span i{font-style:normal;color:var(--muted)}
+.coin-checks{list-style:none;margin:6px 0 0;padding:0;font-size:10.5px}
+.coin-checks li{display:flex;gap:6px;padding:1px 0;color:var(--muted)}
+.coin-checks li.ok{color:var(--text)} .coin-checks li .ck{width:11px} .coin-checks li.ok .ck{color:var(--up)}
+.coin-checks li span{margin-left:auto;color:var(--faint)}
 .dv-tablewrap{overflow:hidden}
 .dv-scroll{overflow:auto;max-height:46vh;margin-top:8px}
 .dv-table{width:100%;border-collapse:collapse;font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -655,6 +676,11 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
   <section class="p c-hourly" id="hourlyPanel">
     <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>HOURLY FAVORITE · PAPER MONEY<span class="r" id="hrTxt">–</span></div>
     <div class="pb hr-grid" id="hourly"></div>
+  </section>
+
+  <section class="p c-coins" id="coinsPanel">
+    <div class="ph"><i style="background:var(--cyan);box-shadow:0 0 6px var(--cyan)"></i>OTHER COINS · HOURLY FAVORITE<span class="r">each toggled on its own · standard is the mid favorite</span></div>
+    <div class="pb coins-grid" id="coins"></div>
   </section>
 
   <section class="p c-tape">
@@ -1346,7 +1372,7 @@ function render(){
   signed($("hDelta"), d); $("hDelta").classList.add("v");
   $("hClock").text = clockTxt; $("hClock").className = "v" + (left != null && left <= 60 ? " amb" : "");
 
-  renderAccount(a, L); renderProfit(); renderBet(); renderSignal(); renderSetups(); renderHourly();
+  renderAccount(a, L); renderProfit(); renderBet(); renderSignal(); renderSetups(); renderHourly(); renderCoins();
   renderFooter(w);
   const top = S.settled && S.settled[0];
   if (top && lastSettled !== null && top.time !== lastSettled) {
@@ -1465,6 +1491,69 @@ function renderHourly(){
   const rows = (H.recent || []).map(r => `<li><span>${esc(String(r.ticker).replace("KXBTCD-", ""))}</span><span class="${r.pnl >= 0 ? "pos" : "neg"}">${r.pnl >= 0 ? "+" : "−"}${money(Math.abs(r.pnl))}</span></li>`).join("");
   $("hourly").html = stats + `<div><div class="mut" style="font-size:11px;margin-bottom:4px">RECENT HOURS</div><ul class="hr-rows">${rows || '<li><span class="mut">none settled yet</span></li>'}</ul></div>`;
 }
+
+function renderCoins(){
+  const C = S.coins;
+  if (!C || !C.length){ $("coinsPanel").style.display = "none"; return; }
+  $("coinsPanel").style.display = "";
+  $("coins").innerHTML = C.map(c => {
+    const on = c.enabled, real = c.paper === false;
+    const wr = c.trades ? Math.round(c.wins / c.trades * 100) : null;
+    const st = !on ? "OFF" : (real ? "REAL" : "PAPER") + " · " + String(c.status || "").toUpperCase();
+    const checks = (c.checks || []).map(k => `<li class="${k.ok ? "ok" : ""}"><span class="ck">${k.ok ? "✓" : "·"}</span>${esc(k.label)}<span>${esc(k.val || "")}</span></li>`).join("");
+    return `<div class="coin${on ? " on" : ""}" data-coin="${c.coin}">
+      <div class="coin-h"><b>${esc(c.coin)}</b> <span class="mut">hourly favorite</span><span class="st">${esc(st)}</span></div>
+      <div class="coin-tags" data-coin="${c.coin}">
+        <button data-f="enable" data-v="on" class="${on ? "sel" : ""}">ON</button>
+        <button data-f="enable" data-v="off" class="${!on ? "sel" : ""}">OFF</button>
+        <button data-f="money" data-v="paper" class="${!real ? "sel" : ""}">PAPER</button>
+        <button data-f="money" data-v="real" class="${real ? "sel" : ""}">REAL</button>
+      </div>
+      <div class="coin-dial">
+        <div class="lab"><span>enter near</span><b id="dialv-${c.coin}">${c.entry_cents}¢</b></div>
+        <input type="range" min="55" max="98" value="${c.entry_cents}" data-coin="${c.coin}" class="coinDial">
+      </div>
+      <div class="coin-stat">
+        ${real ? "" : `<span><i>bal</i> ${money(c.balance)}</span>`}
+        <span><i>trades</i> ${c.trades || 0}</span>
+        <span><i>won</i> ${wr == null ? "–" : wr + "%"}</span>
+        <span><i>avg</i> ${c.avg_price == null ? "–" : Math.round(c.avg_price * 100) + "¢"}</span>
+        <span><i>P&amp;L</i> <b class="${c.pnl >= 0 ? "pos" : "neg"}">${c.pnl >= 0 ? "+" : "−"}${money(Math.abs(c.pnl || 0))}</b></span>
+      </div>
+      <ul class="coin-checks">${checks}</ul>
+    </div>`;
+  }).join("");
+}
+$("coins").addEventListener("click", async e => {
+  const b = e.target.closest(".coin-tags button"); if (!b) return;
+  const coin = b.closest(".coin-tags").dataset.coin, f = b.dataset.f, v = b.dataset.v;
+  let patch;
+  if (f === "enable") patch = {[`ENABLE_${coin}`]: v === "on"};
+  else {
+    if (v === "real" && !confirm(`Trade ${coin} with REAL money?\n\nIt will place real orders on Kalshi while the bot is Started in live mode (one contract, about a dollar at risk per trade). ${coin} is thin — prove it on paper first.`)) return;
+    patch = {[`${coin}_PAPER`]: v === "paper"};
+  }
+  const r = await postSettings(patch);
+  if (!r.ok) return toast("Couldn't change it", r.error || "", "bad");
+  if (settings) settings.values = r.values;
+  const c = (S.coins || []).find(x => x.coin === coin);        // optimistic: reflect immediately
+  if (c){ if (f === "enable") c.enabled = v === "on"; else c.paper = v === "paper"; }
+  renderCoins(); buildSettings && buildSettings();
+});
+$("coins").addEventListener("input", e => {
+  const s = e.target.closest(".coinDial"); if (!s) return;
+  const el = $(`dialv-${s.dataset.coin}`); if (el) el.textContent = s.value + "¢";
+});
+$("coins").addEventListener("change", async e => {
+  const s = e.target.closest(".coinDial"); if (!s) return;
+  const coin = s.dataset.coin, cents = parseInt(s.value, 10);
+  const r = await postSettings({[`${coin}_ENTRY_CENTS`]: cents});
+  if (!r.ok) return toast("Couldn't set the dial", r.error || "", "bad");
+  if (settings) settings.values = r.values;
+  const c = (S.coins || []).find(x => x.coin === coin); if (c) c.entry_cents = cents;
+  toast(`${coin} dial set`, `Aiming for favorites near ${cents}¢.`, "good");
+  buildSettings && buildSettings();
+});
 
 function renderSetups(){
   const L = S.setups || [];

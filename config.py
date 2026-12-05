@@ -161,6 +161,26 @@ FIELDS = [
     ("HOURLY_WAIT_S", 20, "Hourly: cancel an unfilled bid after (s)", "It may bid again on the next pass while the setup still holds.", "Hourly"),
     ("HOURLY_CONTRACTS", 1, "Hourly: contracts per trade", "", "Hourly"),
 
+    # ---- Other coins: hourly favorite on ETH / SOL / XRP ladders, each toggled on its own (bot/coins.py)
+    ("ENABLE_ETH", False, "Ethereum hourly favorite", "Trades Kalshi's hourly ETH 'above $X' ladder the same way as the BTC hourly: late in the hour it rests a bid on the favorite nearest your price dial and holds it to settlement. Off by default.", "Coins"),
+    ("ETH_PAPER", True, "Ethereum: paper money", "On: pretend money, never a real order. Off: real orders on Kalshi, but only while the bot is Started in live/demo. ETH is far thinner than BTC, so prove it on paper first.", "Coins"),
+    ("ETH_ENTRY_CENTS", 75, "Ethereum: enter near this price (¢)", "The dial. The favorite price the bot aims for. 75¢ is the mid-favorite standard.", "Coins"),
+    ("ENABLE_SOL", False, "Solana hourly favorite", "Same as the ETH setup, on Kalshi's hourly SOL ladder. Off by default.", "Coins"),
+    ("SOL_PAPER", True, "Solana: paper money", "On: pretend money. Off: real orders while Started in live/demo. SOL is thin; prove it on paper first.", "Coins"),
+    ("SOL_ENTRY_CENTS", 75, "Solana: enter near this price (¢)", "The dial. 75¢ is the mid-favorite standard.", "Coins"),
+    ("ENABLE_XRP", False, "XRP hourly favorite", "Same as the ETH setup, on Kalshi's hourly XRP ladder. Off by default.", "Coins"),
+    ("XRP_PAPER", True, "XRP: paper money", "On: pretend money. Off: real orders while Started in live/demo. XRP is thin; prove it on paper first.", "Coins"),
+    ("XRP_ENTRY_CENTS", 75, "XRP: enter near this price (¢)", "The dial. 75¢ is the mid-favorite standard.", "Coins"),
+    ("MULTICOIN_TOLERANCE", 0.12, "Coins: how far from the dial a favorite can be ($)", "A favorite counts if its price is within this of the dial. 0.12 = ±12¢.", "Coins"),
+    ("MULTICOIN_MAX_SPREAD", 0.03, "Coins: skip strikes with a spread wider than ($)", "These ladders are thinner than BTC, so a little wider than the BTC hourly.", "Coins"),
+    ("MULTICOIN_START_MIN", 10, "Coins: start with this many minutes left", "", "Coins"),
+    ("MULTICOIN_END_S", 120, "Coins: stop with this many seconds left", "", "Coins"),
+    ("MULTICOIN_CONFIRM_S", 7, "Coins: price must stay in range for (s)", "", "Coins"),
+    ("MULTICOIN_WAIT_S", 20, "Coins: cancel an unfilled bid after (s)", "", "Coins"),
+    ("MULTICOIN_CONTRACTS", 1, "Coins: contracts per trade", "", "Coins"),
+    ("MULTICOIN_POLL_S", 6, "Coins: seconds between checks", "A touch slower than BTC to stay under Kalshi's rate limits with several coins at once.", "Coins"),
+    ("MULTICOIN_PAPER_BALANCE", 100.0, "Coins: paper starting balance each ($)", "", "Coins"),
+
     # ---- Hourly ladder (DRAFT): several small buys an hour across strikes, paper money only (bot/hourly_multi.py)
     ("ENABLE_HOURLY_MULTI", True, "Hourly ladder (draft, paper only)", "Draft. Several buys each hour on Kalshi's hourly BTC ladder, one per minute, each on a different strike: 80-90c favorites in the last 10 minutes, after the price holds for 5 seconds, 10% of the balance each, held to the end. Its own paper money; it never places a real order.", "Hourly ladder"),
     ("HM_PAPER_BALANCE", 100.0, "Ladder: paper starting balance ($)", "", "Hourly ladder"),

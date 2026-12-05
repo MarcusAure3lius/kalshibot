@@ -22,6 +22,7 @@ from bot.recorder import Recorder
 from bot.risk import RiskManager
 from bot.hourly import HourlyPaper
 from bot.hourly_multi import HourlyMulti
+from bot.coins import Coins
 from bot import report
 
 
@@ -62,6 +63,9 @@ class Bot:
         self.hourly.sampler = self.sampler                # BTC spot + volatility for its fair-value model
         self.hourly.bot = self                            # lets it trade real money through the live exchange when HOURLY_PAPER is off
         self.hourly_multi = HourlyMulti(self.event)       # hourly ladder multi-buy DRAFT, paper money only, off by default
+        self.coins = Coins(self.event)                    # ETH / SOL / XRP hourly favorite, each toggled on its own
+        for _cb in self.coins.bots:                       # lets them trade real money through the live exchange
+            _cb.bot = self
         self._saved = None
         config.ensure_history()
         self._load_activity()
@@ -210,7 +214,8 @@ class Bot:
         await asyncio.gather(self.feed.run(), self._sample_loop(), self._market_loop(),
                              self._book_loop(), self._trades_loop(), self._trade_loop(),
                              self.hourly.run(self.data, self.fees),
-                             self.hourly_multi.run(self.data, self.fees))
+                             self.hourly_multi.run(self.data, self.fees),
+                             self.coins.run(self.data, self.fees))
 
     async def start(self):
         if self.trading:
@@ -609,6 +614,7 @@ class Bot:
             "setups": self.engine.setups,
             "hourly": self.hourly.state(),
             "hourly_multi": self.hourly_multi.state(),
+            "coins": self.coins.state(),
             "entry": self.engine.entry_report(),
             "pending": [{"strategy": k, "side": v["side"], "price": v["price"], "shares": v["shares"],
                          "filled": v["counted"], "left_s": max(0, config.ENTRY_WAIT_S - (now - v["placed"]))}
