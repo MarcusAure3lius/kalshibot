@@ -1,0 +1,42 @@
+{
+ "BTC": {
+  "minleft": 57,
+  "favbid": 90.0,
+  "favspr": 1.0,
+  "favvol": 5389,
+  "ladvol": 118191,
+  "ladoi": 103884
+ },
+ "ETH": {
+  "minleft": 57,
+  "favbid": 89.0,
+  "favspr": 3.0,
+  "favvol": 84,
+  "ladvol": 2855,
+  "ladoi": 2510
+ },
+ "SOL": {
+  "minleft": 57,
+  "favbid": 91.0,
+  "favspr": 1.0,
+  "favvol": 131,
+  "ladvol": 3314,
+  "ladoi": 3159
+ },
+ "XRP": {
+  "minleft": 57,
+  "favbid": 86.0,
+  "favspr": 1.0,
+  "favvol": 480,
+  "ladvol": 1528,
+  "ladoi": 1526
+ },
+ "DOGE": {
+  "minleft": 57,
+  "favbid": 95.0,
+  "favspr": 3.0,
+  "favvol": 0,
+  "ladvol": 0,
+  "ladoi": 0
+ }
+}

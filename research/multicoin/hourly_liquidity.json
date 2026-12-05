@@ -1,0 +1,26 @@
+{
+"BTC": {
+"strikes": 208,
+"favspr": null,
+"favbid": null,
+"vol": 0,
+"oi": 0,
+"cmin": 2
+},
+"SOL": {
+"strikes": 300,
+"favspr": null,
+"favbid": null,
+"vol": 0,
+"oi": 0,
+"cmin": 2
+},
+"DOGE": {
+"strikes": 47,
+"favspr": null,
+"favbid": null,
+"vol": 0,
+"oi": 0,
+"cmin": 2
+}
+}

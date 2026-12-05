@@ -1,0 +1,52 @@
+{
+ "BTC": {
+  "strikes": 3000,
+  "events": 23,
+  "band": 230,
+  "favwin": 100.0,
+  "avgpx": 96.7,
+  "edge": 3.3,
+  "medspr": null,
+  "medvol": 1187
+ },
+ "ETH": {
+  "strikes": 3000,
+  "events": 10,
+  "band": 100,
+  "favwin": 97.0,
+  "avgpx": 95.5,
+  "edge": 1.5,
+  "medspr": null,
+  "medvol": 603
+ },
+ "SOL": {
+  "strikes": 3000,
+  "events": 10,
+  "band": 64,
+  "favwin": 100.0,
+  "avgpx": 93.5,
+  "edge": 6.5,
+  "medspr": null,
+  "medvol": 542
+ },
+ "XRP": {
+  "strikes": 3000,
+  "events": 41,
+  "band": 82,
+  "favwin": 100.0,
+  "avgpx": 96.3,
+  "edge": 3.7,
+  "medspr": 7.0,
+  "medvol": 830
+ },
+ "DOGE": {
+  "strikes": 3000,
+  "events": 65,
+  "band": 37,
+  "favwin": 100.0,
+  "avgpx": 96.2,
+  "edge": 3.8,
+  "medspr": 57.0,
+  "medvol": 283
+ }
+}
