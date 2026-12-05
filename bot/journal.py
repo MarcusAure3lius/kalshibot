@@ -244,8 +244,9 @@ class Journal:
             if f.get("pnl") is None:
                 continue
             is_exit = f.get("strategy", "").startswith("exit-")
+            exit_kind = f.get("strategy", "").split(":")[0][5:] if is_exit else None   # hard-stop / take-profit
             rows.append({"time": f.get("time"), "ticker": f.get("ticker"), "setup": root(f.get("strategy", "")),
-                         "kind": "exit" if is_exit else "entry", "side": f.get("side"),
+                         "kind": "exit" if is_exit else "entry", "exit_kind": exit_kind, "side": f.get("side"),
                          "price": f.get("price"), "shares": f.get("shares"),
                          "mins_left": f.get("mins_left"), "p_side": f.get("p_side"), "kalshi": f.get("kalshi"),
                          "edge": f.get("edge"), "vol_bp": f.get("vol_bp"), "spread": f.get("spread"),

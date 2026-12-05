@@ -207,6 +207,38 @@ async def state(_):
     return web.json_response(full_state())
 
 
+_group_cache = {"at": 0.0, "data": None}
+
+
+async def group(_):
+    """Fetch the shared group results from the reporting endpoint (server-side, so no CORS),
+    and hand them to the Group page. Cached a few seconds. Never raises."""
+    url = (getattr(config, "REPORT_ENDPOINT", "") or "").strip()
+    if not url:
+        return web.json_response({"ok": False, "reason": "no_endpoint"})
+    now = time.time()
+    if _group_cache["data"] is not None and now - _group_cache["at"] < 8:
+        return web.json_response(_group_cache["data"])
+    sep = "&" if "?" in url else "?"
+    try:
+        import aiohttp
+        sess = bot.session or aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=12))
+        close = bot.session is None
+        try:
+            async with sess.get(url + sep + "format=json", timeout=aiohttp.ClientTimeout(total=12)) as r:
+                rows = await r.json(content_type=None)
+        finally:
+            if close:
+                await sess.close()
+        if not isinstance(rows, list):
+            rows = []
+        out = {"ok": True, "rows": rows, "fetched_at": int(now)}
+        _group_cache.update(at=now, data=out)
+        return web.json_response(out)
+    except Exception as e:
+        return web.json_response({"ok": False, "reason": "unreachable", "detail": type(e).__name__})
+
+
 async def ws_handler(request):
     ws = web.WebSocketResponse(heartbeat=20)
     await ws.prepare(request)
@@ -426,6 +458,7 @@ def main():
                     web.post("/api/start", start), web.post("/api/stop", stop), web.post("/api/restart", restart),
                     web.get("/api/settings", get_settings), web.post("/api/settings", post_settings),
                     web.get("/api/presets", get_presets), web.post("/api/presets/{action}", presets_action),
+                    web.get("/api/group", group),
                     web.post("/api/keys", post_keys), web.post("/api/reset-paper", reset_paper),
                     web.post("/api/live/check", live_check), web.post("/api/live/test-order", live_test_order),
                     web.post("/api/live/transfer", live_transfer), web.post("/api/panic", panic), web.post("/api/update/check", update_check), web.post("/api/history/open", open_history), web.post("/api/update/apply", update_apply),

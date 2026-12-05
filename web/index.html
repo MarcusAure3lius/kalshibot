@@ -376,6 +376,14 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--down);bo
 .dv-table .pos{color:var(--up)}.dv-table .neg{color:var(--down)}
 .dv-table .tag{font-size:9px;padding:1px 5px;border-radius:3px;background:var(--panel2);border:1px solid var(--line)}
 .dv-empty{color:var(--muted);font-size:12px;padding:20px;text-align:center}
+.gw{border:1px solid var(--line);border-radius:6px;padding:9px 11px;margin:8px 0;background:var(--panel2)}
+.gw-h{display:flex;align-items:center;gap:7px;font-size:12px;margin-bottom:5px;flex-wrap:wrap}
+.gw-h .r{margin-left:auto;font-variant-numeric:tabular-nums}
+.gw-tag{font-size:9px;padding:1px 5px;border-radius:3px;border:1px solid var(--line);color:var(--muted);text-transform:uppercase}
+.gw-t{display:flex;justify-content:space-between;gap:10px;font-size:12px;padding:2px 0;font-variant-numeric:tabular-nums}
+.gw-t .mut{color:var(--muted)}
+.gw-v{font-size:11.5px;padding:3px 0 1px;font-weight:600}
+.dataview .pos,.gw .pos{color:var(--up)} .dataview .neg,.gw .neg{color:var(--down)}
 dialog::backdrop{background:#000C}
 dialog h2{margin:0 0 8px;font-size:13px;letter-spacing:.1em;color:var(--down)}
 dialog p,dialog ul{color:var(--muted)}
@@ -414,6 +422,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 <header class="bar">
   <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small>KALSHI // BTC 15M</small></div></div>
   <button class="btn data-btn" id="openData" title="Every trade logged: value, timing, conditions, and whether stops and take-profits helped">DATA</button>
+  <button class="btn data-btn" id="openGroup" title="Everyone's results together, live, as they accumulate">GROUP</button>
   <div class="hstats num">
     <div class="hs"><div class="k">BTC</div><div class="v" id="hBtc">–</div></div>
     <div class="hs"><div class="k">TARGET</div><div class="v amb" id="hTgt">–</div></div>
@@ -456,6 +465,24 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
   <div class="box2 dv-tablewrap">
     <div class="ph"><i></i>EVERY TRADE<span class="r" id="dataCount"></span></div>
     <div class="dv-scroll"><table class="dv-table" id="dataTable"></table></div>
+  </div>
+</section>
+
+<section class="dataview" id="groupView" hidden aria-hidden="true">
+  <div class="dv-head">
+    <div><b>GROUP RESULTS</b><small>everyone&rsquo;s bots together, live</small></div>
+    <div class="dv-head-r">
+      <span class="note" id="groupState"></span>
+      <button class="btn" id="groupRefresh" title="Refresh now">REFRESH</button>
+      <button class="btn" id="closeGroup">CLOSE</button>
+    </div>
+  </div>
+  <div class="dv-note">Pulled from the shared results everyone&rsquo;s bots report in. Updates on its own as new windows settle. Each window shows the actual trade, how much it won, and whether the stop loss and take-profit were worth it.</div>
+  <div class="dv-cards" id="groupSummary"></div>
+  <div class="dv-cards" id="groupExits"></div>
+  <div class="box2 dv-tablewrap">
+    <div class="ph"><i></i>EVERY WINDOW<span class="r" id="groupCount"></span></div>
+    <div class="dv-scroll" id="groupList"></div>
   </div>
 </section>
 
@@ -959,6 +986,102 @@ $("scNo").onclick = () => $("shareConfirm").close();
 $("scNext").onclick = () => { $("shareConfirm").close(); $("shareConfirm2").showModal(); };
 $("sc2No").onclick = () => $("shareConfirm2").close();
 $("sc2Yes").onclick = () => { $("shareConfirm2").close(); setShare(true); };
+
+/* ---------- Group view: everyone's results together, from the shared sheet ---------- */
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+let groupOpen = false, groupTimer = null;
+function fmtWin(t){
+  if (!t) return "";
+  const m = String(t).match(/(\d{2})([A-Z]{3})(\d{2})(\d{2})(\d{2})?/);
+  const mi = m ? ["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"].indexOf(m[2]) : -1;
+  if (!m || mi < 0) return t;
+  let hh = +m[4], mm = m[5] ? +m[5] : 0, ap = hh >= 12 ? "PM" : "AM", h12 = ((hh + 11) % 12) + 1;
+  return `${MON[mi]} ${+m[3]}, ${h12}:${mm < 10 ? "0" + mm : mm} ${ap} UTC`;
+}
+function tradeLine(t){
+  const side = (t.side || "").toUpperCase(), n = t.shares != null ? "×" + Math.round(t.shares) : "";
+  const price = t.price != null ? " @" + Math.round(t.price * 100) + "¢" : "";
+  return `${esc(t.setup || "?")} ${side} ${n}${price}`.replace(/\s+/g, " ").trim();
+}
+function exitVerdict(t){
+  const kind = t.exit_kind === "take-profit" ? "Take-profit" : t.exit_kind === "hard-stop" ? "Stop loss" : "Exit";
+  const good = t.pnl > 0, v = money(Math.abs(t.pnl), false);
+  if (Math.abs(t.pnl) < 0.005) return [`${kind}: no difference`, ""];
+  if (kind === "Take-profit") return [good ? `Take-profit worked: +${v}` : `Take-profit sold too early: −${v}`, good ? "pos" : "neg"];
+  if (kind === "Stop loss") return [good ? `Stop loss was worth it: +${v}` : `Stop loss cost you: −${v}`, good ? "pos" : "neg"];
+  return [`${kind}: ${good ? "+" : "−"}${v}`, good ? "pos" : "neg"];
+}
+function openGroup(on){
+  groupOpen = on;
+  const v = $("groupView");
+  v.hidden = !on; v.setAttribute("aria-hidden", String(!on));
+  clearInterval(groupTimer);
+  if (on) { loadGroup(); groupTimer = setInterval(loadGroup, 15000); }
+}
+async function loadGroup(){
+  if (!groupOpen) return;
+  $("groupState").textContent = "loading…";
+  let r;
+  try { r = await fetch("/api/group").then(x => x.json()); } catch (e) { r = {ok: false, reason: "unreachable"}; }
+  if (!r.ok) {
+    const msg = r.reason === "no_endpoint"
+      ? "No group address set yet. Add one in Settings ▸ Account ▸ Group reporting, and turn on Share Results."
+      : "Couldn't reach the shared results right now. It&rsquo;ll retry.";
+    $("groupState").innerHTML = "";
+    $("groupSummary").innerHTML = ""; $("groupExits").innerHTML = "";
+    $("groupList").innerHTML = `<div class="dv-empty">${msg}</div>`;
+    $("groupCount").textContent = "";
+    return;
+  }
+  renderGroup(r.rows || []);
+  $("groupState").textContent = "updated " + new Date().toLocaleTimeString();
+}
+function renderGroup(rows){
+  rows = rows.slice().sort((a, b) => (b.sent_at || 0) - (a.sent_at || 0));
+  let total = 0, nTrades = 0; const bots = {};
+  const exitAgg = {"hard-stop": {pnl: 0, n: 0, good: 0}, "take-profit": {pnl: 0, n: 0, good: 0}};
+  rows.forEach(w => {
+    total += (+w.pnl || 0); bots[w.name || "?"] = (bots[w.name || "?"] || 0) + (+w.pnl || 0);
+    (w.trades || []).forEach(t => {
+      nTrades++;
+      if (t.kind === "exit" && exitAgg[t.exit_kind]) {
+        const a = exitAgg[t.exit_kind]; a.pnl += (+t.pnl || 0); a.n++; if (t.pnl > 0) a.good++;
+      }
+    });
+  });
+  $("groupSummary").innerHTML = [
+    card("Windows", rows.length),
+    card("Bots sharing", Object.keys(bots).length, "", Object.keys(bots).join(", ")),
+    card("Group P&L", money(total, true), total > 0 ? "pos" : total < 0 ? "neg" : ""),
+    card("Trades", nTrades),
+  ].join("");
+  const ec = [];
+  [["take-profit", "Take-profit"], ["hard-stop", "Stop loss"]].forEach(([k, label]) => {
+    const a = exitAgg[k];
+    if (a.n) ec.push(card(label + " overall", money(a.pnl, true), a.pnl > 0 ? "pos" : a.pnl < 0 ? "neg" : "",
+      `${a.pnl > 0 ? "worth it" : a.pnl < 0 ? "cost money" : "even"} · fired ${a.n}×, helped ${a.good}`));
+  });
+  $("groupExits").innerHTML = ec.join("");
+  $("groupCount").textContent = rows.length + " windows, newest first";
+  $("groupList").innerHTML = rows.length ? rows.slice(0, 250).map(w => {
+    const trades = w.trades || [];
+    const entries = trades.filter(t => t.kind !== "exit"), exits = trades.filter(t => t.kind === "exit");
+    const body = entries.map(t =>
+      `<div class="gw-t"><span>${tradeLine(t)}</span><span class="${t.pnl > 0 ? "pos" : t.pnl < 0 ? "neg" : ""}">${t.pnl == null ? "" : "won " + money(t.pnl, true)}</span></div>`
+    ).join("") || `<div class="gw-t"><span class="mut">no trade this window</span></div>`;
+    const verds = exits.map(t => { const [txt, cls] = exitVerdict(t); return `<div class="gw-v ${cls}">${txt}</div>`; }).join("");
+    const wpnl = +w.pnl || 0;
+    return `<div class="gw">
+      <div class="gw-h"><b>${esc(w.name || "?")}</b> · ${esc(fmtWin(w.window))}
+        <span class="gw-tag">${esc(w.mode || "")}</span>
+        <span class="r ${wpnl > 0 ? "pos" : wpnl < 0 ? "neg" : ""}">${money(wpnl, true)}</span></div>
+      ${body}${verds}</div>`;
+  }).join("") : `<div class="dv-empty">No results in yet. Rows show up here as each bot&rsquo;s windows settle.</div>`;
+}
+$("openGroup").onclick = () => openGroup(true);
+$("closeGroup").onclick = () => openGroup(false);
+$("groupRefresh").onclick = loadGroup;
+document.addEventListener("keydown", e => { if (e.key === "Escape" && groupOpen) openGroup(false); });
 $("closeSettings").onclick = $("scrim").onclick = () => openDrawer(false);
 document.addEventListener("keydown", e => { if (e.key === "Escape") openDrawer(false); });
 /* F = full screen on/off (not while typing in a box) */
