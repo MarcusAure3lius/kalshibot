@@ -25,6 +25,7 @@ JOURNAL_FILE = os.path.join(HISTORY_DIR, "journal.csv")      # one row per fill
 ACTIVITY_FILE = os.path.join(HISTORY_DIR, "activity.jsonl")  # everything the bot did, in order
 STATE_FILE = os.path.join(HISTORY_DIR, "paper_state.json")   # paper balance and open positions
 HOURLY_STATE_FILE = os.path.join(HISTORY_DIR, "hourly_paper.json")   # hourly paper balance and open bets
+HM_STATE_FILE = os.path.join(HISTORY_DIR, "hourly_multi_paper.json")  # hourly ladder (draft) paper balance and open bets
 VAULT_FILE = os.path.join(HISTORY_DIR, "vault.json")         # locked profits, per mode (never traded)
 PRESETS_FILE = os.path.join(HISTORY_DIR, "presets.json")     # your saved settings presets
 REPORTS_FILE = os.path.join(HISTORY_DIR, "reports.jsonl")    # group reporting: one text line per settled window
@@ -157,6 +158,41 @@ FIELDS = [
     ("HOURLY_WAIT_S", 20, "Hourly: cancel an unfilled bid after (s)", "It may bid again on the next pass while the setup still holds.", "Hourly"),
     ("HOURLY_CONTRACTS", 1, "Hourly: contracts per trade", "", "Hourly"),
 
+    # ---- Hourly ladder (DRAFT): several small buys an hour across strikes, paper money only (bot/hourly_multi.py)
+    ("ENABLE_HOURLY_MULTI", True, "Hourly ladder (draft, paper only)", "Draft. Several buys each hour on Kalshi's hourly BTC ladder, one per minute, each on a different strike: 80-90c favorites in the last 10 minutes, after the price holds for 5 seconds, 10% of the balance each, held to the end. Its own paper money; it never places a real order.", "Hourly ladder"),
+    ("HM_PAPER_BALANCE", 100.0, "Ladder: paper starting balance ($)", "", "Hourly ladder"),
+    ("HM_HIGH_ON", True, "Ladder: high leg (80-90c favorites, last 10 min)", "In the Nov 21 - Dec 5 test this band lost money buying the ask (10% a buy: $100 -> $81). Watch it in paper.", "Hourly ladder"),
+    ("HM_HIGH_START_MIN", 10, "High leg: start with this many minutes left", "", "Hourly ladder"),
+    ("HM_HIGH_MIN", 0.80, "High leg: lowest favorite price ($)", "", "Hourly ladder"),
+    ("HM_HIGH_MAX", 0.90, "High leg: highest favorite price ($)", "Never pays more than this.", "Hourly ladder"),
+    ("HM_HIGH_TARGET", 0.85, "High leg: pick the strike closest to ($)", "", "Hourly ladder"),
+    ("HM_TOP_ON", False, "Ladder: top leg (95-99c favorites, last 5 min)", "Off: the 80-90c leg is used instead. This band was the one that held up in testing.", "Hourly ladder"),
+    ("HM_TOP_START_MIN", 5, "Top leg: start with this many minutes left", "", "Hourly ladder"),
+    ("HM_TOP_MIN", 0.95, "Top leg: lowest favorite price ($)", "", "Hourly ladder"),
+    ("HM_TOP_MAX", 0.99, "Top leg: highest favorite price ($)", "", "Hourly ladder"),
+    ("HM_TOP_TARGET", 0.97, "Top leg: pick the strike closest to ($)", "", "Hourly ladder"),
+    ("HM_MID_ON", False, "Ladder: mid leg (70-90c favorites)", "Off: positive on average in the data, but it swung between the older and newer halves.", "Hourly ladder"),
+    ("HM_MID_START_MIN", 20, "Mid leg: start with this many minutes left", "", "Hourly ladder"),
+    ("HM_MID_END_MIN", 5, "Mid leg: stop with this many minutes left", "", "Hourly ladder"),
+    ("HM_MID_MIN", 0.70, "Mid leg: lowest favorite price ($)", "", "Hourly ladder"),
+    ("HM_MID_MAX", 0.90, "Mid leg: highest favorite price ($)", "", "Hourly ladder"),
+    ("HM_MID_TARGET", 0.80, "Mid leg: pick the strike closest to ($)", "", "Hourly ladder"),
+    ("HM_END_S", 60, "Ladder: no new bids with this many seconds left", "", "Hourly ladder"),
+    ("HM_GAP_S", 60, "Ladder: at least this many seconds between buys of a leg", "Spreads buys over minutes instead of stacking them at once.", "Hourly ladder"),
+    ("HM_CONFIRM_S", 5, "Ladder: price must stay in range for (s)", "Waits this long with the strike in the band before buying.", "Hourly ladder"),
+    ("HM_WAIT_S", 30, "Ladder: cancel an unfilled bid after (s)", "", "Hourly ladder"),
+    ("HM_MAX_SPREAD", 0.03, "Ladder: skip strikes with a spread wider than ($)", "", "Hourly ladder"),
+    ("HM_MAX_DROP", 0.03, "Ladder: skip a favorite that fell more than ($) recently (0 = off)", "A safety check. In the data it made no measurable difference either way.", "Hourly ladder"),
+    ("HM_DROP_LOOKBACK_S", 60, "Ladder: falling check looks back (s)", "", "Hourly ladder"),
+    ("HM_MAX_BUYS", 8, "Ladder: most buys per hour", "Each on a different strike. Strikes in one hour win or lose together.", "Hourly ladder"),
+    ("HM_HOUR_BUDGET_PCT", 0.50, "Ladder: most of the account committed per hour (share)", "Filled cost plus resting bids. A sharp late BTC move can take out every rung at once; this caps that loss.", "Hourly ladder"),
+    ("HM_ENTRY", "ask", "Ladder: how it buys: ask, bid or bid_then_ask", "ask = buy at the asking price and pay the fee (held up best once bids had to earn their fills). bid = rest a bid 1c over the best bid. bid_then_ask = try the bid, buy the ask if it doesn't fill.", "Hourly ladder"),
+    ("HM_SIZE_PCT", 0.10, "Ladder: spend this share of the balance per buy", "0.10 = 10%. Grows with wins, shrinks after losses; the vault is never counted. In testing, 10% made the most while staying positive if the edge is smaller than measured; 20% made a bit more but dropped 38% at its worst. 0 = use the fixed contracts below.", "Hourly ladder"),
+    ("HM_CONTRACTS", 1, "Ladder: contracts per buy (when the share above is 0)", "", "Hourly ladder"),
+    ("HM_MIN_ONE", True, "Ladder: always allow the first buy of an hour", "On a small account the budget can be less than one contract.", "Hourly ladder"),
+    ("HM_LOCK_SCAN", False, "Ladder: look for cross-strike locks", "Yes on a lower strike + No on a higher strike pays at least $1. Takes both if they cost under $1 after fees. Never happened in the data.", "Hourly ladder"),
+    ("HM_LOCK_MIN_EDGE", 0.01, "Ladder: lock must clear $1 by at least ($)", "", "Hourly ladder"),
+
     # ---- Technical analysis: computed from the bot's own BTC prices
     ("TA_ENABLE", True, "Skip buys when BTC looks overextended", "After a big run or an extreme RSI, expect some pullback and don't buy in the direction of the run.", "Technical"),
     ("TA_LOOKBACK_MIN", 5, "Run: look back (minutes)", "", "Technical"),
@@ -242,6 +278,8 @@ def apply(values):
         g["MODE"] = "paper"
     if g["SIZING_MODE"] not in ("fixed", "vol", "kelly"):
         g["SIZING_MODE"] = "fixed"
+    if g["HM_ENTRY"] not in ("ask", "bid", "bid_then_ask"):
+        g["HM_ENTRY"] = "ask"
     if g["ENTRY_STYLE"] not in ("auto", "patient", "instant"):
         g["ENTRY_STYLE"] = "auto"
 

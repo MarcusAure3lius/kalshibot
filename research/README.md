@@ -21,6 +21,60 @@ Hourly results, Nov 27 to Dec 3, 2026 (128 hours; 119M contracts of trades over 
 - On the tape, people who took longshots in the last 20 minutes lost 2-3¢ a contract.
 - Caveat: 5 days of a falling market. The hourly bot trades it in paper until there's more.
 
+## Hourly ladder: does buying more than once an hour help? (Dec 5, 2026)
+
+8. `python hourly_download.py 336`, then `python hourly_multibuy.py`. Kalshi's 1-minute candles for 262
+   hours (Nov 24 to Dec 5, 2026), the 24 busiest strikes each hour. Per contract, each hour counted once.
+   "Maker" = a resting bid filled at the best bid, no fee (an upper bound); "taker" = buying the ask plus the fee.
+
+| Setup | buys/hr | maker | taker | older / newer half |
+|---|---|---|---|---|
+| One late favorite 75-94c (the hourly favorite bot) | 1.0 | +3.6¢ ±2.0 | +1.6¢ | +7.3 / -0.1 |
+| Same strike again at 20/15/10/5/3 min | 3.3 | -0.9¢ ±1.9 | -2.6¢ | +2.5 / -4.3 |
+| Same strike, add only when it rose (pyramid) | 2.6 | -1.6¢ ±1.9 | -3.2¢ | +1.9 / -5.1 |
+| Same strike every minute 20..2 | 12.9 | -1.1¢ ±1.9 | -2.8¢ | +2.6 / -4.9 |
+| New strike each minute, 90-98c near 95c, 10..2 min | 4.8 | +2.8¢ ±0.6 | +1.4¢ | +3.7 / +1.9 |
+| New strike each minute, 94-99c near 97c, 5..2 min | 2.7 | +2.5¢ ±0.4 | +1.3¢ | +2.5 / +2.6 |
+| **Both of the above (the hourly ladder draft)** | 7.5 | **+2.6¢ ±0.4** | **+1.2¢** | +3.2 / +2.1 |
+| New strike each minute, 70-90c near 80c, 20..5 min | 5.9 | +3.7¢ ±1.1 | +1.4¢ | +5.5 / +1.8 (last third -0.6) |
+| Favorites at 30-50 min left | 1.0 | -3.5¢ ±2.4 | -5.4¢ | +1.2 / -8.2 |
+| Longshots 3-15¢, last 20 min | | -1.2¢ ±0.5 | -2.8¢ | |
+
+- Adding to the same strike hurt: a favorite still in the 75-94¢ band minutes later is one that stalled.
+- Spreading over different strikes kept the edge per contract and gave about 7 times the contracts an hour.
+  The ladder lost money in 47 of 262 hours; worst hour -$3.34 at 1 contract a buy (all rungs lose together).
+- Skipping favorites whose price fell over the last minute made no measurable difference.
+- No riskless cross-strike lock (Yes on a lower strike + No on a higher one under $1 after fees) in 1.4M
+  strike-pair minutes.
+- The maker column assumes bids fill; real bids on favorites fill more often when the price dips, so live
+  will be worse. The taker column has no fill assumption.
+- This is in the bot as the **Hourly ladder** draft (`bot/hourly_multi.py`, paper only, runs next to the 15-minute bot).
+- Dec 5: the draft's high leg now uses 70-90¢ near 80¢ (from 10 min left) instead of 90-98¢. Same data, both legs:
+  +2.1¢ ±0.8 as a bid, +0.3¢ buying the ask, older / newer half +3.3 / +0.9, 107 of 262 hours lost, worst hour -$3.78.
+
+## Hourly ladder: entry and contract size for the most profit (Dec 5, 2026)
+
+9. `python hourly_download.py 336`, then `python hourly_sizing.py`. 322 hours (Nov 21 to Dec 5, 2026). Settings were
+   tuned on the older 2/3 and checked on the newest 1/3. A resting bid only counts as filled if a trade printed at
+   or through it in the next minute, so bids fill when the price dips, like they do live.
+
+- With fills that have to be earned, the 70-90¢ leg and the resting-bid "edge" mostly went away. The draft as it
+  was lost on the newest third: $100 -> $78 at 2% a buy, $100 -> $45 at 10%.
+- What held up in both parts: 95-99¢ favorites in the last 5 minutes, one new strike a minute, buying the ask:
+  +0.8¢ a contract on the tuning hours, +0.7¢ on the newest third, worst hour -$0.94 at 1 contract a buy.
+- Size, compounding, half of each winning hour to the vault, starting at $100:
+
+| Per buy | Per hour cap | All 322 hours | Worst drop | Newest third only | If the edge is 0.5¢ smaller |
+|---|---|---|---|---|---|
+| 2% | 25% | $104.53 | 4% | $99.83 | $100.19 |
+| 5% | 50% | $124.79 | 11% | $108.07 | $106.06 |
+| **10%** | **50%** | **$143.53** | **20%** | **$116.29** | **$107.59** |
+| 20% | 100% | $152.71 | 38% | $119.81 | $95.37 |
+| 30% | 100% | $123.67 | 54% | $117.91 | $74.85 |
+
+- 10% a buy is the default: close to the most money, and still ahead if the real edge is smaller than measured.
+  Past that, more size makes the bad hours cost more than the extra wins add.
+
 Results on Nov 25 to 28, 2026 (288 windows, 15 million trades):
 - Kalshi's prices were well calibrated: 70-80¢ contracts won 75% of the time.
 - Patient bidders made about +0.3¢ per contract on average, which isn't clearly above zero.

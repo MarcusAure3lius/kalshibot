@@ -100,6 +100,23 @@ positive in both halves of the data. Earlier in the hour and near-50¢ prices sh
 and no trade size beat the market. It's 5 days of data from a falling market, so treat it as
 a lead, not a proof: judge it by "won" against "avg price" over a few hundred hours.
 
+## Hourly ladder (draft, paper money only)
+
+A third strategy on the same hourly BTC ladder, running next to the 15-minute bot and the hourly
+favorite, with **its own $100 of paper money**. It can't place a real order. Settings are in the
+"Hourly ladder" tab of `settings.json`; results go to the activity feed and `trades.csv` as
+`hourly-multi-paper`.
+
+With 10 minutes or less left in the hour it looks for the strike whose favorite costs closest to
+85¢ (80-90¢, spread 3¢ or less). Once that price has held for 5 seconds it buys at the ask, spending
+10% of its balance, never paying over 90¢. Then it waits a minute and does the same on a different
+strike, up to 8 buys and 50% of its balance an hour, all held to settlement. Half of each winning
+hour's profit goes to its own vault.
+
+In a test on 322 hours of Kalshi data (Nov 21 - Dec 5 2026, `research/hourly_sizing.py`) this 80-90¢
+band lost money buying the ask: $100 became $81. The 95-99¢ band in the last 5 minutes was the one
+that held up ($100 to $144); it's still in the settings as the top leg (`HM_TOP_ON`, off).
+
 ## Updates while it runs
 
 - **Settings apply on their own.** Edit `settings.json` (or have someone edit it for you) and the

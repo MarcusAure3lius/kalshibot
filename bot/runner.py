@@ -21,6 +21,7 @@ from bot.model import PriceSampler
 from bot.recorder import Recorder
 from bot.risk import RiskManager
 from bot.hourly import HourlyPaper
+from bot.hourly_multi import HourlyMulti
 from bot import report
 
 
@@ -58,6 +59,7 @@ class Bot:
         self.since = int(time.time())                  # account stats count from here
         self.ex.on_fill = self.engine._on_fill
         self.hourly = HourlyPaper(self.event)             # hourly ladder, paper money only
+        self.hourly_multi = HourlyMulti(self.event)       # hourly ladder multi-buy DRAFT, paper money only, off by default
         self._saved = None
         config.ensure_history()
         self._load_activity()
@@ -205,7 +207,8 @@ class Bot:
         asyncio.create_task(self._settle_restored())
         await asyncio.gather(self.feed.run(), self._sample_loop(), self._market_loop(),
                              self._book_loop(), self._trades_loop(), self._trade_loop(),
-                             self.hourly.run(self.data, self.fees))
+                             self.hourly.run(self.data, self.fees),
+                             self.hourly_multi.run(self.data, self.fees))
 
     async def start(self):
         if self.trading:
@@ -593,6 +596,7 @@ class Bot:
             "entry_note": self.engine.entry_note if self.trading else "press Start to trade",
             "setups": self.engine.setups,
             "hourly": self.hourly.state(),
+            "hourly_multi": self.hourly_multi.state(),
             "entry": self.engine.entry_report(),
             "pending": [{"strategy": k, "side": v["side"], "price": v["price"], "shares": v["shares"],
                          "filled": v["counted"], "left_s": max(0, config.ENTRY_WAIT_S - (now - v["placed"]))}
