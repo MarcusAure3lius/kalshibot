@@ -376,6 +376,51 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--down);bo
 .dv-table .pos{color:var(--up)}.dv-table .neg{color:var(--down)}
 .dv-table .tag{font-size:9px;padding:1px 5px;border-radius:3px;background:var(--panel2);border:1px solid var(--line)}
 .dv-empty{color:var(--muted);font-size:12px;padding:20px;text-align:center}
+/* ---------- cognitive-core (SWITCH UI) — purely cosmetic ---------- */
+.hyper{position:fixed;inset:0;z-index:70;background:#02040a;color:#39ff9a;overflow:hidden;
+  font-family:var(--mono);display:flex;flex-direction:column;--hy:#39ff9a;--hy2:#19d0ff;--hy3:#ff3b6b}
+.hyper[hidden]{display:none}
+.hy-matrix{position:absolute;inset:0;opacity:.22;pointer-events:none}
+.hy-scan{position:absolute;inset:0;pointer-events:none;z-index:3;mix-blend-mode:overlay;
+  background:repeating-linear-gradient(0deg,rgba(57,255,154,.06) 0,rgba(57,255,154,.06) 1px,transparent 2px,transparent 4px);
+  animation:hyscan 7s linear infinite}
+@keyframes hyscan{from{background-position-y:0}to{background-position-y:100px}}
+.hy-fly{position:absolute;inset:0;pointer-events:none;z-index:2;overflow:hidden}
+.hy-flytok{position:absolute;white-space:nowrap;font-size:12px;color:var(--hy2);opacity:.7;text-shadow:0 0 8px var(--hy2);
+  will-change:transform;animation:hyfly linear forwards}
+@keyframes hyfly{from{transform:translateX(-30vw)}to{transform:translateX(130vw)}}
+.hy-top{position:relative;z-index:5;display:flex;align-items:center;gap:14px;padding:10px 16px;
+  border-bottom:1px solid rgba(57,255,154,.25);background:rgba(2,8,16,.6);backdrop-filter:blur(2px)}
+.hy-brand{font-size:14px;letter-spacing:.18em;text-shadow:0 0 10px var(--hy)}
+.hy-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--hy);box-shadow:0 0 10px var(--hy);animation:hyblink .9s steps(2) infinite}
+.hy-ver{color:var(--hy2);opacity:.8;font-size:11px;margin-left:6px}
+@keyframes hyblink{50%{opacity:.25}}
+.hy-status{margin-left:auto;color:var(--hy2);letter-spacing:.14em;font-size:12px;text-shadow:0 0 8px var(--hy2)}
+.hy-top .btn{position:relative;z-index:6;border-color:var(--hy);color:var(--hy)}
+.hy-grid{position:relative;z-index:4;flex:1;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr;
+  gap:10px;padding:12px;min-height:0}
+@media(max-width:820px){.hy-grid{grid-template-columns:1fr 1fr}}
+.hy-panel{border:1px solid rgba(57,255,154,.28);border-radius:6px;background:rgba(3,14,20,.55);
+  padding:8px 10px;overflow:hidden;position:relative;box-shadow:inset 0 0 24px rgba(57,255,154,.05)}
+.hy-panel::after{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:linear-gradient(90deg,transparent,var(--hy),transparent);opacity:.5;animation:hysweep 3s linear infinite}
+@keyframes hysweep{0%{transform:translateY(0)}100%{transform:translateY(240px)}}
+.hy-label{font-size:9.5px;letter-spacing:.18em;color:var(--hy2);opacity:.85;margin-bottom:6px}
+.hy-donut-wrap{display:flex;flex-direction:column;align-items:center;justify-content:center}
+.hy-donut{font-size:10px;line-height:10px;letter-spacing:1px;color:var(--hy);text-shadow:0 0 6px var(--hy);margin:0;white-space:pre}
+.hy-sub{font-size:10px;color:var(--hy2);opacity:.7;margin-top:6px;letter-spacing:.1em}
+.hy-stream{font-size:11px;line-height:1.5;height:100%;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end}
+.hy-stream div{opacity:.9;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.hy-stream .t{color:var(--hy2)} .hy-stream .n{color:var(--hy3)}
+.hy-metrics{display:grid;grid-template-columns:1fr 1fr;gap:6px 12px;align-content:center}
+.hy-metric{font-size:11px} .hy-metric .k{color:var(--hy2);opacity:.75;font-size:9px;letter-spacing:.1em}
+.hy-metric .v{font-size:17px;text-shadow:0 0 8px var(--hy);font-variant-numeric:tabular-nums}
+.hy-scope{width:100%;height:calc(100% - 18px)}
+.hy-hex{font-size:10px;line-height:1.45;color:var(--hy);opacity:.8;white-space:pre;overflow:hidden;height:100%}
+.hy-bars{display:flex;align-items:flex-end;gap:5px;height:calc(100% - 18px)}
+.hy-bars .b{flex:1;background:linear-gradient(0deg,var(--hy2),var(--hy));border-radius:2px 2px 0 0;box-shadow:0 0 10px var(--hy);transition:height .18s}
+.hy-foot{position:relative;z-index:5;padding:8px 16px;border-top:1px solid rgba(57,255,154,.25);
+  background:rgba(2,8,16,.6);font-size:12px;letter-spacing:.06em;white-space:nowrap;overflow:hidden}
+.hy-think{color:var(--hy)} .hy-caret{color:var(--hy);animation:hyblink .7s steps(2) infinite}
 .dv-sub{display:flex;gap:6px;margin-bottom:4px}
 .dv-sub .sub{font-size:11px;letter-spacing:.05em;opacity:.6}
 .dv-sub .sub.on{opacity:1;border-color:var(--cyan);color:var(--cyan)}
@@ -424,6 +469,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 <div class="livebar">LIVE // ORDERS USE REAL MONEY FROM YOUR KALSHI ACCOUNT</div>
 <header class="bar">
   <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small>KALSHI // BTC 15M</small></div></div>
+  <button class="btn data-btn" id="switchUi" title="Switch to the cognitive-core view (visual only, changes nothing)">SWITCH UI</button>
   <button class="btn data-btn" id="openData" title="Every trade logged, plus everyone's results together">DATA</button>
   <div class="hstats num">
     <div class="hs"><div class="k">BTC</div><div class="v" id="hBtc">–</div></div>
@@ -485,6 +531,42 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
       <div class="dv-scroll" id="groupList"></div>
     </div>
   </div>
+</section>
+
+<section class="hyper" id="hyperUi" hidden aria-hidden="true">
+  <div class="hy-scan"></div>
+  <canvas id="hyMatrix" class="hy-matrix"></canvas>
+  <div class="hy-fly" id="hyFly"></div>
+  <header class="hy-top">
+    <div class="hy-brand"><span class="hy-dot"></span> KALBOT · COGNITIVE CORE <span class="hy-ver" id="hyVer">v9.3.1</span></div>
+    <div class="hy-status" id="hyStatus">◉ SYNTHESIZING</div>
+    <button class="btn" id="hyExit">NORMAL UI</button>
+  </header>
+  <div class="hy-grid">
+    <div class="hy-panel hy-donut-wrap">
+      <div class="hy-label">TOROIDAL INFERENCE MANIFOLD</div>
+      <pre class="hy-donut" id="hyDonut"></pre>
+      <div class="hy-sub" id="hyDonutSub">φ 0.000 · θ 0.000</div>
+    </div>
+    <div class="hy-panel">
+      <div class="hy-label">NEURAL STREAM</div>
+      <div class="hy-stream" id="hyStream"></div>
+    </div>
+    <div class="hy-panel hy-metrics" id="hyMetrics"></div>
+    <div class="hy-panel">
+      <div class="hy-label">SIGNAL ⌁ OSCILLOSCOPE</div>
+      <canvas id="hyScope" class="hy-scope"></canvas>
+    </div>
+    <div class="hy-panel">
+      <div class="hy-label">MEMORY DUMP ⟶ 0x7FF</div>
+      <div class="hy-hex" id="hyHex"></div>
+    </div>
+    <div class="hy-panel">
+      <div class="hy-label">TENSOR LOAD</div>
+      <div class="hy-bars" id="hyBars"></div>
+    </div>
+  </div>
+  <footer class="hy-foot"><span class="hy-think" id="hyThink"></span><span class="hy-caret">▋</span></footer>
 </section>
 
 <main class="grid">
@@ -971,6 +1053,144 @@ $("openData").onclick = () => openData(true);
 $("closeData").onclick = () => openData(false);
 $("dataExport").onclick = exportData;
 document.addEventListener("keydown", e => { if (e.key === "Escape" && dataOpen) openData(false); });
+
+/* ============ SWITCH UI: cognitive-core eye-candy (cosmetic only, touches no bot logic) ============ */
+(function(){
+  let on = false, raf = null, timers = [], A = 0, B = 0, t0 = 0;
+  const words = ["∇loss", "softmax", "q·kᵀ", "attention", "latent", "eigenτ", "manifold", "gradient", "entropy",
+    "0xDEAD", "tensor", "logit", "bayes", "kalman", "fourier", "hodl?", "BTC↑", "σ=0.42", "argmax", "cuda",
+    "backprop", "embed", "dropout", "relu", "∂E/∂w", "sha256", "qubit", "p=0.73", "vwap", "annealing"];
+  const thoughts = ["back-propagating latent manifold across 4096 attention heads",
+    "resolving eigenvector collapse at τ=0.0031, confidence nominal",
+    "quantum annealing schedule within tolerance, 12 qubits entangled",
+    "cross-correlating order-flow against the 7th harmonic",
+    "re-weighting bayesian priors, posterior drift negligible",
+    "synthesizing 2.1M candidate micro-structures per epoch",
+    "folding probability simplex into hyperbolic embedding",
+    "monte-carlo rollout depth 512, variance contracting",
+    "dma convolution over the liquidity tensor complete",
+    "gradient norm stable, no saddle point detected",
+    "hydrating the semantic cache from cold storage 0x7FF2",
+    "spectral decomposition of the volatility surface underway"];
+  const rnd = a => a[(Math.random() * a.length) | 0];
+  const hx = n => Array.from({length: n}, () => "0123456789ABCDEF"[(Math.random() * 16) | 0]).join("");
+
+  // --- the famous rotating ASCII donut ---
+  const DW = 46, DH = 22, LUM = ".,-~:;=!*#$@";
+  function donut(){
+    const b = new Array(DW * DH).fill(" "), z = new Array(DW * DH).fill(0);
+    const cA = Math.cos(A), sA = Math.sin(A), cB = Math.cos(B), sB = Math.sin(B);
+    for (let j = 0; j < 6.28; j += 0.07){
+      const ct = Math.cos(j), st = Math.sin(j);
+      for (let i = 0; i < 6.28; i += 0.02){
+        const sp = Math.sin(i), cp = Math.cos(i), h = ct + 2,
+          D = 1 / (sp * h * sA + st * cA + 5), tt = sp * h * cA - st * sA;
+        const x = (DW / 2 + 0.7 * DW * D * (cp * h * cB - tt * sB)) | 0;
+        const y = (DH / 2 + 0.35 * DH * D * (cp * h * sB + tt * cB)) | 0;
+        const o = x + DW * y;
+        const L = cp * ct * sB - cA * ct * sp - sA * st + cB * (cA * st - ct * sA * sp);
+        if (y >= 0 && y < DH && x >= 0 && x < DW && D > z[o]){
+          z[o] = D; b[o] = LUM[Math.max(0, (L * 8) | 0)] || ".";
+        }
+      }
+    }
+    let s = "";
+    for (let k = 0; k < DW * DH; k++) s += (k % DW ? "" : "\n") + b[k];
+    $("hyDonut").textContent = s.slice(1);
+    $("hyDonutSub").textContent = "φ " + A.toFixed(3) + " · θ " + B.toFixed(3);
+  }
+
+  // --- matrix rain ---
+  let mcx, drops = [];
+  function matrixInit(){
+    const c = $("hyMatrix"); c.width = c.clientWidth; c.height = c.clientHeight;
+    mcx = c.getContext("2d"); drops = new Array(Math.ceil(c.width / 12)).fill(0).map(() => Math.random() * c.height);
+  }
+  function matrix(){
+    const c = $("hyMatrix"); if (!mcx) return;
+    mcx.fillStyle = "rgba(2,4,10,0.12)"; mcx.fillRect(0, 0, c.width, c.height);
+    mcx.fillStyle = "#39ff9a"; mcx.font = "12px monospace";
+    for (let i = 0; i < drops.length; i++){
+      mcx.fillText("01ﾊﾐﾋｰｳｼﾅﾓﾆｻﾜ"[(Math.random() * 13) | 0], i * 12, drops[i]);
+      drops[i] = drops[i] > c.height && Math.random() > 0.975 ? 0 : drops[i] + 12;
+    }
+  }
+
+  // --- oscilloscope ---
+  function scope(){
+    const c = $("hyScope"); if (!c.width) { c.width = c.clientWidth; c.height = c.clientHeight; }
+    const x = c.getContext("2d"), w = c.width, h = c.height, tt = (performance.now() - t0) / 400;
+    x.clearRect(0, 0, w, h); x.lineWidth = 1.5;
+    for (let s = 0; s < 3; s++){
+      x.strokeStyle = ["#39ff9a", "#19d0ff", "#ff3b6b"][s]; x.globalAlpha = .8; x.beginPath();
+      for (let px = 0; px < w; px++){
+        const y = h / 2 + Math.sin(px * 0.04 + tt + s * 2) * (h / 4) * Math.sin(px * 0.005 + tt * (s + 1));
+        px ? x.lineTo(px, y) : x.moveTo(px, y);
+      }
+      x.stroke();
+    }
+    x.globalAlpha = 1;
+  }
+
+  // --- panels built once ---
+  const METRICS = [["TFLOPS", 0], ["TOKENS/s", 0], ["ENTROPY", 0], ["QUBITS", 0], ["∇ NORM", 0], ["TEMP", 0]];
+  function buildMetrics(){
+    $("hyMetrics").innerHTML = '<div class="hy-label" style="grid-column:1/3">LIVE TELEMETRY</div>' +
+      METRICS.map((m, i) => `<div class="hy-metric"><div class="k">${m[0]}</div><div class="v" id="hyM${i}">0</div></div>`).join("");
+  }
+  function buildBars(){ $("hyBars").innerHTML = Array.from({length: 16}, () => '<div class="b" style="height:10%"></div>').join(""); }
+
+  function tick(){
+    donut(); matrix(); scope();
+    A += 0.07; B += 0.035;
+  }
+  function slow(){
+    // telemetry numbers
+    document.querySelectorAll("#hyMetrics .v").forEach((el, i) => {
+      const base = [9240, 1.4e6, 0.73, 12, 0.0031, 71][i], v = base * (0.85 + Math.random() * 0.3);
+      el.textContent = i === 1 ? (v / 1e6).toFixed(2) + "M" : i === 2 || i === 4 ? v.toFixed(4) : i === 3 ? Math.round(v) : v.toFixed(i === 5 ? 1 : 0);
+    });
+    document.querySelectorAll("#hyBars .b").forEach(b => b.style.height = (8 + Math.random() * 92) + "%");
+    $("hyHex").textContent = Array.from({length: 11}, () => "0x" + hx(4) + "  " + Array.from({length: 6}, () => hx(2)).join(" ")).join("\n");
+    $("hyStatus").textContent = "◉ " + rnd(["SYNTHESIZING", "INFERRING", "BACK-PROP", "ANNEALING", "CONVERGING", "SAMPLING"]);
+  }
+  function stream(){
+    const d = document.createElement("div");
+    d.innerHTML = `<span class="t">[${hx(4)}]</span> ${rnd(["▶", "⟳", "∴", "⇌", "✶"])} ${rnd(thoughts)} <span class="n">${(Math.random()).toFixed(4)}</span>`;
+    const box = $("hyStream"); box.appendChild(d); while (box.children.length > 14) box.removeChild(box.firstChild);
+  }
+  function fly(){
+    const s = document.createElement("span"); s.className = "hy-flytok"; s.textContent = rnd(words);
+    s.style.top = (Math.random() * 90) + "%"; s.style.animationDuration = (2.5 + Math.random() * 4) + "s";
+    s.style.fontSize = (10 + Math.random() * 14) + "px"; s.style.opacity = .4 + Math.random() * .5;
+    $("hyFly").appendChild(s); setTimeout(() => s.remove(), 7000);
+  }
+  let think = "", ti = 0, cur = rnd(thoughts);
+  function typer(){
+    if (ti <= cur.length){ $("hyThink").textContent = "▶ " + cur.slice(0, ti++); }
+    else if (ti < cur.length + 18){ ti++; }
+    else { cur = rnd(thoughts); ti = 0; }
+  }
+
+  function start(){
+    buildMetrics(); buildBars(); matrixInit(); t0 = performance.now();
+    const loop = () => { if (!on) return; tick(); raf = requestAnimationFrame(loop); };
+    raf = requestAnimationFrame(loop);
+    timers = [setInterval(slow, 120), setInterval(stream, 280), setInterval(fly, 320), setInterval(typer, 45)];
+  }
+  function stop(){ cancelAnimationFrame(raf); timers.forEach(clearInterval); timers = []; }
+
+  function setUi(v){
+    on = v;
+    $("hyperUi").hidden = !v; $("hyperUi").setAttribute("aria-hidden", String(!v));
+    document.querySelector("main.grid").style.display = v ? "none" : "";
+    if (v) start(); else stop();
+  }
+  $("switchUi").onclick = () => setUi(true);
+  $("hyExit").onclick = () => setUi(false);
+  window.addEventListener("resize", () => { if (on){ matrixInit(); const c = $("hyScope"); c.width = c.clientWidth; c.height = c.clientHeight; } });
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && on) setUi(false); });
+})();
 
 // sharing: a double, plain-language opt-in before any data leaves this computer
 async function setShare(on){
