@@ -257,3 +257,23 @@ def test_confidence_checks_show_on_the_mid_favorite_card():
             calm = next(v for k, v in labels.items() if k.startswith("BTC calm"))
             assert rose == (True, "+10.0¢") and calm[0] is True
     asyncio.run(go())
+
+
+def test_midfav_size_pct_buys_a_share_of_the_account():
+    async def go():
+        with cfg(**dict(ONLY_MID, MIDFAV_SIZE_PCT=0.15, MAX_WINDOW_PCT=0.25,
+                        LIVE_BANKROLL_USD=100.0, MIN_ONE_CONTRACT=True)):
+            ex, eng = _engine_at_minute5()
+            ex.balance = 100.0
+            await eng.set_market(MKT)
+            await eng.step(MKT.close - 290, 60000.0, IN)
+            await eng.step(MKT.close - 279, 60000.0, IN)
+            n = ex.pos(MKT).shares["up"]
+            # 15% of 100 = $15; at ~70¢ that's well over 1 contract and more than the fixed-1 default
+            assert n > 1
+    asyncio.run(go())
+
+
+def test_midfav_size_pct_zero_keeps_fixed_contracts():
+    import config
+    assert config.DEFAULTS["MIDFAV_SIZE_PCT"] == 0.0        # off by default: unchanged behavior

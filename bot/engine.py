@@ -304,9 +304,17 @@ class Engine:
                     continue
                 unit = bid_px if patient else o.limit + self.mkt.fees.per_share(o.limit)
                 shares = math.floor(usd / max(unit, 0.01))
-                if o.strategy == "midfav":                   # always a fixed number of contracts
-                    n = max(1, int(config.MIDFAV_CONTRACTS))
-                    if n * unit > self.risk.room(self.ex.window_spend(self.mkt), self.ex.balance) + 1e-9:
+                if o.strategy == "midfav":                   # fixed contracts, or a share of the account
+                    room = self.risk.room(self.ex.window_spend(self.mkt), self.ex.balance)
+                    if config.MIDFAV_SIZE_PCT > 0:
+                        want = math.floor(config.MIDFAV_SIZE_PCT * self.risk.account / max(unit, 0.01))
+                        n = min(max(1, want), math.floor(room / max(unit, 0.01)))   # never past the window budget
+                    else:
+                        n = max(1, int(config.MIDFAV_CONTRACTS))
+                        if n * unit > room + 1e-9:
+                            self.rules.note_block("midfav: not enough room in this window's budget", now)
+                            continue
+                    if n < 1:
                         self.rules.note_block("midfav: not enough room in this window's budget", now)
                         continue
                     shares = n
