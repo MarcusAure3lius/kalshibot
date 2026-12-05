@@ -146,7 +146,8 @@ FIELDS = [
     ("BUY_MAX_PRICE", 0.85, "Market maker / lag: never buy above ($)", "", "Filters"),
 
     # ---- Hourly favorite: Kalshi's hourly BTC ladder, paper money only (bot/hourly.py)
-    ("ENABLE_HOURLY", True, "Hourly favorite (paper only)", "Trades Kalshi's hourly BTC 'above $X' ladder with its own paper money, next to the 15-minute bot, in every mode. In the last minutes of each hour it bids on the favorite closest to the target price and holds it to the end. It never places a real order.", "Hourly"),
+    ("ENABLE_HOURLY", True, "Hourly favorite", "Trades Kalshi's hourly BTC 'above $X' ladder next to the 15-minute bot. In the last minutes of each hour it rests a bid on the favorite its fair-value model likes best and holds it to settlement. Paper money or real is set by 'Hourly: paper money' below.", "Hourly"),
+    ("HOURLY_PAPER", True, "Hourly: paper money", "On: the hourly trades its own pretend money and never places a real order (safe for testing). Off: it places real orders on Kalshi through the same path as the 15-minute bot, but only while the bot is Started in live or demo mode. One contract a trade is about a dollar at risk. Turn this off only once the paper results convince you.", "Hourly"),
     ("HOURLY_PAPER_BALANCE", 100.0, "Hourly: paper starting balance ($)", "", "Hourly"),
     ("HOURLY_START_MIN", 10, "Hourly: start with this many minutes left", "188 hours of data: the maker edge on favorites is in the last ~10 minutes; earlier is flat.", "Hourly"),
     ("HOURLY_END_S", 120, "Hourly: stop with this many seconds left", "The final ~2 minutes get noisy.", "Hourly"),

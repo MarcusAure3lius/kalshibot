@@ -1426,13 +1426,13 @@ function renderHourly(){
   $("hourlyPanel").style.display = H.enabled ? "" : "none";
   if (!H.enabled) return;
   const left = H.left != null ? `${Math.floor(H.left / 60)}:${String(H.left % 60).padStart(2, "0")} left` : "";
-  $("hrTxt").text = [H.status.toUpperCase(), left].filter(Boolean).join(" · ");
+  $("hrTxt").text = [H.paper === false ? "REAL MONEY" : "PAPER", H.status.toUpperCase(), left].filter(Boolean).join(" · ");
   const wr = H.trades ? Math.round(H.wins / H.trades * 100) : null;
   const stats = `<div><div class="big num">${money(H.balance + H.vault)}</div>
       <div class="hr-stat"><span>trades <b>${H.trades}</b></span><span>won <b>${wr == null ? "–" : wr + "%"}</b></span>
       <span>avg price <b>${H.avg_price == null ? "–" : Math.round(H.avg_price * 100) + "¢"}</b></span>
       <span>profit <b class="${H.pnl >= 0 ? "pos" : "neg"}">${H.pnl >= 0 ? "+" : "−"}${money(Math.abs(H.pnl))}</b></span>
-      <span>open <b>${H.open}</b></span><span>started <b>${money(H.start)}</b></span></div>
+      <span>open <b>${H.open}</b></span>${H.paper === false ? '<span>mode <b class="neg">REAL</b></span>' : `<span>started <b>${money(H.start)}</b></span>`}</div>
       <div class="mut" style="margin-top:6px;font-size:11px">It's working if "won" stays above "avg price" over a few hundred trades.</div></div>`;
   const rows = (H.recent || []).map(r => `<li><span>${esc(String(r.ticker).replace("KXBTCD-", ""))}</span><span class="${r.pnl >= 0 ? "pos" : "neg"}">${r.pnl >= 0 ? "+" : "−"}${money(Math.abs(r.pnl))}</span></li>`).join("");
   $("hourly").html = stats + `<div><div class="mut" style="font-size:11px;margin-bottom:4px">RECENT HOURS</div><ul class="hr-rows">${rows || '<li><span class="mut">none settled yet</span></li>'}</ul></div>`;
@@ -1452,7 +1452,8 @@ function renderSetups(){
     const picked = isPicked("hourly");
     const st = !picked ? "off" : H.status === "bid resting" ? "pending" : H.pick ? "watching" : "closed";
     const tag = H.pick ? ` <span class="${H.pick.side === "up" ? "pos" : "neg"}">${H.pick.side === "up" ? "YES" : "NO"} ${Math.round(H.pick.ask * 100)}¢</span>` : "";
-    const why = !picked ? "turned off in Settings" : H.hour ? `ladder ${H.hour} · paper money` : "waiting for an hourly ladder · paper money";
+    const cash = H.paper === false ? "real money" : "paper money";
+    const why = !picked ? "turned off in Settings" : H.hour ? `ladder ${H.hour} · ${cash}` : `waiting for an hourly ladder · ${cash}`;
     html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
       <h5>Hourly favorite${tag}<span class="st">${label[st]}</span></h5>
       <div class="why">${esc(why)}</div>

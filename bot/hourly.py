@@ -1,4 +1,8 @@
-"""Hourly favorite: Kalshi's hourly BTC "above $X" ladder (KXBTCD). PAPER ONLY.
+"""Hourly favorite: Kalshi's hourly BTC "above $X" ladder (KXBTCD).
+
+Paper by default. With config.HOURLY_PAPER off AND the bot Started in a live/demo mode, it places
+real orders through the same KalshiExchange the 15-minute bot uses (post-only bid, short TTL, in the
+shared order group with the kill switch), one contract a trade. Otherwise it runs on its own paper money.
 
 Why this setup (research/hourly_edge.py, Kalshi data Nov 27 - Dec 3 2026, 128 hours):
   * Each hour Kalshi lists ~188 strikes ("BTC above $X at the top of the hour?"). Like the
@@ -104,6 +108,9 @@ def pick(markets, seconds_left, spot=None, sigma=None):
 class HourlyPaper:
     def __init__(self, events=None):
         self.sampler = None                               # the runner sets this: BTC spot + volatility
+        self.bot = None                                   # the runner sets this: for real-money mode (bot.ex, bot.trading)
+        self.real = None                                  # resting REAL order: dict(oid, ticker, side, price, placed, event, base, n)
+        self.real_hold = {}                               # ticker -> (Market, side, event) for real positions awaiting settlement
         self._events = events or (lambda *a, **k: None)
         self.ex = PaperExchange(self._quiet)
         self.ex.mode_name = lambda: MODE_NAME
@@ -125,8 +132,17 @@ class HourlyPaper:
         if kind == "fill":
             self.event("fill", text)
 
-    def event(self, kind, text):
-        self._events(kind, f"Hourly (paper): {text}")
+    def event(self, kind, text, real=False):
+        self._events(kind, f"Hourly ({'real' if real else 'paper'}): {text}")
+
+    def _real_ex(self):
+        """The live Kalshi exchange to trade real money through, or None. Real only when the toggle is
+        off and the bot itself is running in a live/demo mode (reuses the 15-minute bot's exchange)."""
+        bot = self.bot
+        ex = getattr(bot, "ex", None) if bot is not None else None
+        if ex is not None and getattr(ex, "live", False) and not config.HOURLY_PAPER:
+            return ex
+        return None
 
     def _save(self):
         st = {"balance": self.ex.balance, "entered": sorted(self.entered)[-50:],
@@ -176,6 +192,17 @@ class HourlyPaper:
             await asyncio.sleep(config.HOURLY_POLL_S)
 
     async def step(self, client, fees, now):
+        real_ex = self._real_ex()
+        if real_ex is not None:                           # real-money mode: reuse the live exchange
+            await self._settle_real(real_ex, client, now)
+            if not config.ENABLE_HOURLY:
+                await self._cancel_real(real_ex, "turned off")
+                self.view.update(status="off", pick=None, checks=[])
+                return
+            await self._step_real(client, fees, now, real_ex, bool(getattr(self.bot, "trading", False)))
+            return
+        if self.real:                                     # left real mode with a bid out; the bot's own
+            self.real = None                              # cancel-all clears it on Kalshi
         await self._settle_due(client, now)
         if not config.ENABLE_HOURLY:
             await self._cancel_pending("turned off")
@@ -305,6 +332,107 @@ class HourlyPaper:
                                      f"{'+' if pnl >= 0 else '-'}${abs(pnl):.2f}")
             self._save()
 
+    # ---------- real money (reuses the live KalshiExchange) ----------
+    async def _step_real(self, client, fees, now, live, can_place):
+        event, close = await self._current_event(client, now)
+        if not event:
+            self.view.update(status="no hourly market open this hour", pick=None, checks=[], hour=None)
+            return
+        ms = (await client._req("GET", "/markets", params={"event_ticker": event, "limit": 200})).get("markets", [])
+        ms = [m for m in ms if m.get("status") in ("active", "open")]
+        if not ms:
+            return
+        left = close - now
+        spot = sigma = None
+        if self.sampler is not None and getattr(self.sampler, "samples", None):
+            spot, sigma = self.sampler.samples[-1][1], self.sampler.sigma()
+        if self.real:
+            await self._manage_real(live, ms, now, can_place)
+        p = pick(ms, left, spot, sigma)
+        self._show(event, left, ms, p, now, spot, sigma)
+        if not can_place or event in self.entered or self.real or not p:
+            if not p:
+                self.since.clear()
+            return
+        m, side, bid, ask = p
+        key = (m["ticker"], side)
+        self.since = {key: self.since.get(key, now)}
+        if now - self.since[key] < config.HOURLY_CONFIRM_S:
+            return
+        await self._place_real(client, live, fees, m, side, now)
+
+    async def _place_real(self, client, live, fees, m, side, now):
+        mk = parse_market(m, fees)
+        books = await client.books(mk.ticker)
+        b = books[side]
+        if b.best_ask is None:
+            return
+        bid = b.best_bid or (b.best_ask - mk.tick_at(b.best_ask))
+        px = bid + mk.tick_at(bid) if bid + mk.tick_at(bid) < b.best_ask - 1e-9 else bid
+        px = mk.floor_price(min(px, config.HOURLY_MAX_PRICE))
+        if not (config.HOURLY_MIN_PRICE - 0.02 <= px < b.best_ask):
+            return
+        n = max(1, int(config.HOURLY_CONTRACTS))
+        self.markets[mk.ticker], self.closes[mk.ticker] = mk, mk.close
+        base = live.pos(mk).shares[side]
+        oid = await live.place_bid(mk, side, px, n, strategy="hourly", reason="hourly favorite",
+                                   ttl=config.HOURLY_WAIT_S, now=now)
+        if oid is None:
+            return
+        self.real = {"oid": oid, "ticker": mk.ticker, "side": side, "price": px, "placed": now,
+                     "event": m["event_ticker"], "base": base, "n": n}
+        self.event("signal", f"bid {n} {'Yes' if side == 'up' else 'No'} on {_label(m)} at {px * 100:.0f}¢ "
+                             f"({(mk.close - now) / 60:.0f} min left)", real=True)
+
+    async def _manage_real(self, live, ms, now, can_place):
+        pe = self.real
+        mk = self.markets.get(pe["ticker"])
+        got = (live.pos(mk).shares[pe["side"]] - pe["base"]) if mk else 0           # real fills land here via live.sync()
+        if got >= 1 and mk:
+            self.entered.add(pe["event"])
+            self.real_hold[pe["ticker"]] = (mk, pe["side"], pe["event"])
+        m = next((x for x in ms if x["ticker"] == pe["ticker"]), None)
+        sp = side_prices(m) if m else None
+        gone = pe["oid"] not in live.orders
+        in_band = sp and sp[0] == pe["side"] and config.HOURLY_MIN_PRICE - 0.02 <= sp[2] <= config.HOURLY_MAX_PRICE + 0.02
+        if got >= pe["n"] or gone or not in_band or not can_place or now - pe["placed"] >= config.HOURLY_WAIT_S \
+                or (mk and mk.close - now < config.HOURLY_END_S):
+            why = "filled" if got >= 1 else "price left the range" if not in_band else \
+                  "trading stopped" if not can_place else "not filled in time"
+            await self._cancel_real(live, why)
+
+    async def _cancel_real(self, live, why):
+        pe, self.real = self.real, None
+        if not pe:
+            return
+        if live is not None and pe["oid"] in live.orders:
+            try:
+                await live.cancel(pe["oid"])
+            except Exception:
+                pass
+        if why != "filled":
+            self.event("info", f"bid at {pe['price'] * 100:.0f}¢ canceled ({why})", real=True)
+
+    async def _settle_real(self, live, client, now):
+        for tk, (mk, side, event) in list(self.real_hold.items()):
+            if now < self.closes.get(tk, getattr(mk, "close", 0)) + 5:
+                continue
+            try:
+                winner, official = await client.result(tk)
+            except Exception:
+                winner = None
+            if not winner:
+                continue
+            try:
+                pnl = await live.settle(mk, winner, official)
+            except Exception as e:
+                self.event("warn", f"couldn't settle {tk} ({e}); will retry", real=True)
+                continue
+            if pnl is not None:
+                self.event("settle", f"{tk} settled {'Yes' if winner == 'up' else 'No'}: "
+                                     f"{'+' if pnl >= 0 else '-'}${abs(pnl):.2f}", real=True)
+            self.real_hold.pop(tk, None)
+
     # ---------- dashboard ----------
     def _show(self, event, left, ms, p, now, spot=None, sigma=None):
         m = p[0] if p else None
@@ -334,12 +462,23 @@ class HourlyPaper:
                      "pick": {"strike": _label(m), "side": p[1], "ask": p[3]} if p else None}
 
     def state(self):
+        real_ex = self._real_ex()
+        if real_ex is not None:                           # real money: hourly rows out of the shared live log
+            rows = [r for r in real_ex.settled if "hourly" in (r.get("strategies") or "")]
+            cost = sum(r["cost"] for r in rows)
+            contracts = sum(max(r["up"], r["down"]) for r in rows)
+            return {**self.view, "enabled": config.ENABLE_HOURLY, "paper": False, "mode": real_ex.mode_name(),
+                    "balance": round(real_ex.balance, 2), "start": None, "vault": round(real_ex.vault.locked, 2),
+                    "trades": len(rows), "wins": sum(1 for r in rows if r["pnl"] > 0),
+                    "pnl": round(sum(r["pnl"] for r in rows), 2),
+                    "avg_price": round(cost / contracts, 3) if contracts else None,
+                    "open": len(self.real_hold), "recent": rows[-8:][::-1]}
         rows = [r for r in self.ex.settled]
         n = len(rows)
         cost = sum(r["cost"] for r in rows)
         contracts = sum(max(r["up"], r["down"]) for r in rows)
         wins = sum(1 for r in rows if r["pnl"] > 0)
-        return {**self.view, "enabled": config.ENABLE_HOURLY, "balance": round(self.ex.balance, 2),
+        return {**self.view, "enabled": config.ENABLE_HOURLY, "paper": True, "balance": round(self.ex.balance, 2),
                 "start": config.HOURLY_PAPER_BALANCE, "vault": round(self.ex.vault.locked, 2),
                 "trades": n, "wins": wins, "pnl": round(sum(r["pnl"] for r in rows), 2),
                 "avg_price": round(cost / contracts, 3) if contracts else None,

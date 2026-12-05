@@ -195,3 +195,74 @@ def test_model_off_falls_back_to_target_price():
 def test_model_defaults_on_but_hourly_isolated_and_off_by_setting():
     assert config.DEFAULTS["HOURLY_USE_MODEL"] is True
     assert config.DEFAULTS["HOURLY_MIN_PRICE"] == 0.85 and config.DEFAULTS["HOURLY_START_MIN"] == 10
+
+
+# ---- real money: reuses the live KalshiExchange ----
+import types as _types                                           # noqa: E402
+
+_T = lambda left: hourly._ts(ISO) - left                         # a 'now' with `left` seconds to the close
+
+
+class FakeLive:
+    """Stand-in for KalshiExchange: records real orders/positions the way the live path expects."""
+    live = True
+    def __init__(self):
+        self.orders, self.positions, self.settled = {}, {}, []
+        self.balance, self.vault, self._id = 56.0, _types.SimpleNamespace(locked=0.0), 0
+    def mode_name(self):
+        return "live"
+    def pos(self, mk):
+        return self.positions.setdefault(mk.ticker, _types.SimpleNamespace(
+            shares={"up": 0.0, "down": 0.0}, cost={"up": 0.0, "down": 0.0}))
+    async def place_bid(self, mk, side, price, shares, strategy="maker", reason="", ttl=None, now=None):
+        self._id += 1
+        self.orders[self._id] = dict(mkt=mk, side=side, price=price, left=shares, strategy=strategy)
+        return self._id
+    async def cancel(self, oid):
+        self.orders.pop(oid, None)
+    def book_fill(self, oid):                                    # what live.sync() would do after a real fill
+        o = self.orders.pop(oid)
+        p = self.pos(o["mkt"]); p.shares[o["side"]] += o["left"]; p.cost[o["side"]] += o["left"] * o["price"]
+    async def settle(self, mk, winner, official=None):
+        p = self.positions.pop(mk.ticker, None)
+        if not p:
+            return None
+        payout, cost = p.shares[winner], sum(p.cost.values())
+        self.balance += payout
+        self.settled.append(dict(ticker=mk.ticker, winner=winner, up=p.shares["up"], down=p.shares["down"],
+                                 cost=cost, pnl=payout - cost, strategies="hourly=%.2f" % cost))
+        return payout - cost
+
+
+def test_real_mode_places_fills_and_settles_through_the_live_exchange():
+    h, ev = _bot()
+    live = FakeLive()
+    h.bot = _types.SimpleNamespace(ex=live, trading=True)
+    h.sampler = _types.SimpleNamespace(samples=[(0, 59500.0)], sigma=lambda: 0.0003)
+    fees = FeeSchedule()
+    with cfg(**dict(MODELCFG, HOURLY_PAPER=False, HOURLY_CONFIRM_S=0)):
+        k = FakeKalshi(LADDER)
+        asyncio.run(h.step(k, fees, _T(600)))                    # should place one REAL bid
+        assert h.real is not None and len(live.orders) == 1
+        assert k.writes == 0                                     # market reads only; the order went to live, not FakeKalshi
+        oid = h.real["oid"]
+        side = h.real["side"]
+        live.book_fill(oid)                                      # live.sync() books the fill
+        asyncio.run(h.step(k, fees, _T(590)))
+        assert not h.real and h.real_hold                        # fill recorded, held to settlement
+        k.result_ = side                                         # it wins
+        asyncio.run(h.step(k, fees, _T(-10)))                    # past the close -> settle
+        assert len(live.settled) == 1 and live.settled[0]["pnl"] > 0
+        assert not h.real_hold and live.balance > 56.0
+        assert h.state()["paper"] is False and h.state()["trades"] == 1
+
+
+def test_paper_toggle_on_never_touches_the_live_exchange():
+    h, ev = _bot()
+    live = FakeLive()
+    h.bot = _types.SimpleNamespace(ex=live, trading=True)
+    h.sampler = _types.SimpleNamespace(samples=[(0, 59500.0)], sigma=lambda: 0.0003)
+    with cfg(**dict(MODELCFG, HOURLY_PAPER=True, HOURLY_CONFIRM_S=0)):
+        asyncio.run(h.step(FakeKalshi(LADDER), FeeSchedule(), _T(600)))
+        assert not live.orders and h.real is None                # paper path only
+        assert h.state()["paper"] is True
