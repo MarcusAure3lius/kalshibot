@@ -376,6 +376,9 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--down);bo
 .dv-table .pos{color:var(--up)}.dv-table .neg{color:var(--down)}
 .dv-table .tag{font-size:9px;padding:1px 5px;border-radius:3px;background:var(--panel2);border:1px solid var(--line)}
 .dv-empty{color:var(--muted);font-size:12px;padding:20px;text-align:center}
+.dv-sub{display:flex;gap:6px;margin-bottom:4px}
+.dv-sub .sub{font-size:11px;letter-spacing:.05em;opacity:.6}
+.dv-sub .sub.on{opacity:1;border-color:var(--cyan);color:var(--cyan)}
 .gw{border:1px solid var(--line);border-radius:6px;padding:9px 11px;margin:8px 0;background:var(--panel2)}
 .gw-h{display:flex;align-items:center;gap:7px;font-size:12px;margin-bottom:5px;flex-wrap:wrap}
 .gw-h .r{margin-left:auto;font-variant-numeric:tabular-nums}
@@ -421,8 +424,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 <div class="livebar">LIVE // ORDERS USE REAL MONEY FROM YOUR KALSHI ACCOUNT</div>
 <header class="bar">
   <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small>KALSHI // BTC 15M</small></div></div>
-  <button class="btn data-btn" id="openData" title="Every trade logged: value, timing, conditions, and whether stops and take-profits helped">DATA</button>
-  <button class="btn data-btn" id="openGroup" title="Everyone's results together, live, as they accumulate">GROUP</button>
+  <button class="btn data-btn" id="openData" title="Every trade logged, plus everyone's results together">DATA</button>
   <div class="hstats num">
     <div class="hs"><div class="k">BTC</div><div class="v" id="hBtc">–</div></div>
     <div class="hs"><div class="k">TARGET</div><div class="v amb" id="hTgt">–</div></div>
@@ -455,34 +457,33 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
       <button class="btn" id="closeData">CLOSE</button>
     </div>
   </div>
-  <div class="dv-note">This log lives only on this computer. It records each trade so the bot can be tuned: the price paid, how much time was left, the bot&rsquo;s estimate against Kalshi&rsquo;s price, how volatile BTC was, and whether the stop loss and take-profit helped or hurt.</div>
-  <div class="dv-cards" id="dataSummary"></div>
-  <div class="dv-cards" id="dataExits"></div>
-  <div class="dv-split">
-    <div class="box2"><div class="ph"><i></i>PROFIT BY HOUR OF DAY</div><div id="dataHours" class="dv-bars"></div></div>
-    <div class="box2"><div class="ph"><i></i>PROFIT BY DAY OF WEEK</div><div id="dataDays" class="dv-bars"></div></div>
+  <div class="dv-sub" id="dataSub">
+    <button class="btn sub on" data-sub="local">THIS COMPUTER</button>
+    <button class="btn sub" data-sub="group">EVERYONE</button>
   </div>
-  <div class="box2 dv-tablewrap">
-    <div class="ph"><i></i>EVERY TRADE<span class="r" id="dataCount"></span></div>
-    <div class="dv-scroll"><table class="dv-table" id="dataTable"></table></div>
-  </div>
-</section>
 
-<section class="dataview" id="groupView" hidden aria-hidden="true">
-  <div class="dv-head">
-    <div><b>GROUP RESULTS</b><small>everyone&rsquo;s bots together, live</small></div>
-    <div class="dv-head-r">
-      <span class="note" id="groupState"></span>
-      <button class="btn" id="groupRefresh" title="Refresh now">REFRESH</button>
-      <button class="btn" id="closeGroup">CLOSE</button>
+  <div id="dataLocal">
+    <div class="dv-note">This log lives only on this computer. It records each trade so the bot can be tuned: the price paid, how much time was left, the bot&rsquo;s estimate against Kalshi&rsquo;s price, how volatile BTC was, and whether the stop loss and take-profit helped or hurt.</div>
+    <div class="dv-cards" id="dataSummary"></div>
+    <div class="dv-cards" id="dataExits"></div>
+    <div class="dv-split">
+      <div class="box2"><div class="ph"><i></i>PROFIT BY HOUR OF DAY</div><div id="dataHours" class="dv-bars"></div></div>
+      <div class="box2"><div class="ph"><i></i>PROFIT BY DAY OF WEEK</div><div id="dataDays" class="dv-bars"></div></div>
+    </div>
+    <div class="box2 dv-tablewrap">
+      <div class="ph"><i></i>EVERY TRADE<span class="r" id="dataCount"></span></div>
+      <div class="dv-scroll"><table class="dv-table" id="dataTable"></table></div>
     </div>
   </div>
-  <div class="dv-note">Pulled from the shared results everyone&rsquo;s bots report in. Updates on its own as new windows settle. Each window shows the actual trade, how much it won, and whether the stop loss and take-profit were worth it.</div>
-  <div class="dv-cards" id="groupSummary"></div>
-  <div class="dv-cards" id="groupExits"></div>
-  <div class="box2 dv-tablewrap">
-    <div class="ph"><i></i>EVERY WINDOW<span class="r" id="groupCount"></span></div>
-    <div class="dv-scroll" id="groupList"></div>
+
+  <div id="dataGroup" hidden>
+    <div class="dv-note">Everyone&rsquo;s results together, pulled from the shared sheet and refreshing on its own as new windows settle. Each window shows the actual trade, how much it won, and whether the stop loss and take-profit were worth it. <span id="groupState" class="mut"></span></div>
+    <div class="dv-cards" id="groupSummary"></div>
+    <div class="dv-cards" id="groupExits"></div>
+    <div class="box2 dv-tablewrap">
+      <div class="ph"><i></i>EVERY WINDOW<span class="r" id="groupCount"></span></div>
+      <div class="dv-scroll" id="groupList"></div>
+    </div>
   </div>
 </section>
 
@@ -1011,13 +1012,17 @@ function exitVerdict(t){
   if (kind === "Stop loss") return [good ? `Stop loss was worth it: +${v}` : `Stop loss cost you: −${v}`, good ? "pos" : "neg"];
   return [`${kind}: ${good ? "+" : "−"}${v}`, good ? "pos" : "neg"];
 }
-function openGroup(on){
-  groupOpen = on;
-  const v = $("groupView");
-  v.hidden = !on; v.setAttribute("aria-hidden", String(!on));
-  clearInterval(groupTimer);
-  if (on) { loadGroup(); groupTimer = setInterval(loadGroup, 15000); }
+function setDataSub(which){
+  const group = which === "group";
+  $("dataLocal").hidden = group;
+  $("dataGroup").hidden = !group;
+  document.querySelectorAll("#dataSub .sub").forEach(b => b.classList.toggle("on", b.dataset.sub === which));
+  clearInterval(groupTimer); groupOpen = false;
+  if (group) { groupOpen = true; loadGroup(); groupTimer = setInterval(loadGroup, 15000); }
 }
+$("dataSub").addEventListener("click", e => {
+  const b = e.target.closest(".sub"); if (b) setDataSub(b.dataset.sub);
+});
 async function loadGroup(){
   if (!groupOpen) return;
   $("groupState").textContent = "loading…";
@@ -1078,10 +1083,6 @@ function renderGroup(rows){
       ${body}${verds}</div>`;
   }).join("") : `<div class="dv-empty">No results in yet. Rows show up here as each bot&rsquo;s windows settle.</div>`;
 }
-$("openGroup").onclick = () => openGroup(true);
-$("closeGroup").onclick = () => openGroup(false);
-$("groupRefresh").onclick = loadGroup;
-document.addEventListener("keydown", e => { if (e.key === "Escape" && groupOpen) openGroup(false); });
 $("closeSettings").onclick = $("scrim").onclick = () => openDrawer(false);
 document.addEventListener("keydown", e => { if (e.key === "Escape") openDrawer(false); });
 /* F = full screen on/off (not while typing in a box) */
@@ -1398,7 +1399,8 @@ function openData(on){
   dataOpen = on;
   const v = $("dataView");
   v.hidden = !on; v.setAttribute("aria-hidden", String(!on));
-  if (on) renderData();
+  clearInterval(groupTimer); groupOpen = false;         // stop the group refresh when the tab isn't open
+  if (on) { setDataSub("local"); renderData(); }        // always open on This computer
 }
 function card(k, v, cls, sub){
   return `<div class="dv-card"><div class="k">${esc(k)}</div><div class="v ${cls || ""}">${v}</div>${sub ? `<small>${esc(sub)}</small>` : ""}</div>`;
