@@ -68,7 +68,7 @@ body.has-live .btn.kill{display:inline-block}
 .pb{padding:10px 12px;flex:1;min-height:0;position:relative}
 .c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
 .c-radar{grid-column:1/6;grid-row:span 2} .c-btc{grid-column:6/13} .c-setups{grid-column:6/13} .c-hourly{grid-column:1/13}
-.hr-grid{display:grid;grid-template-columns:minmax(260px,1fr) minmax(260px,1fr) minmax(260px,1.2fr);gap:10px}
+.hr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .hr-stat{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted)} .hr-stat b{color:var(--text)}
 .hr-rows{font-size:12px;margin:0;padding:0;list-style:none} .hr-rows li{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--line)}
 .c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
@@ -114,7 +114,7 @@ canvas{display:block;width:100%}
 .chance .cl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
 .chance .cl b{font-size:15px}
 /* setups */
-.setups{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.setups{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:8px}
 .picks{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px 0}
 .pick{font:inherit;font-size:12px;font-weight:700;letter-spacing:.04em;padding:6px 12px;border-radius:5px;cursor:pointer;
   background:var(--panel2);color:var(--muted);border:1px solid var(--line);transition:box-shadow .2s,border-color .2s,color .2s}
@@ -834,7 +834,8 @@ async function loadSettings(){ settings = await fetch("/api/settings").then(r =>
 
 /* ---------- pick which setups trade (green glow = picked) ---------- */
 const PICKS = [["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late favorite", "ENABLE_LATE_FAV"],
-               ["midfav", "Mid favorite", "ENABLE_MIDFAV"], ["forced", "Backup favorite", "ENABLE_FORCED"]];
+               ["midfav", "Mid favorite", "ENABLE_MIDFAV"], ["forced", "Backup favorite", "ENABLE_FORCED"],
+               ["hourly", "Hourly favorite", "ENABLE_HOURLY"]];
 const isPicked = key => { const p = PICKS.find(x => x[0] === key); return !!(p && settings && settings.values[p[2]]); };
 function renderPicks(){
   if (!settings) return;
@@ -1427,10 +1428,6 @@ function renderHourly(){
   const left = H.left != null ? `${Math.floor(H.left / 60)}:${String(H.left % 60).padStart(2, "0")} left` : "";
   $("hrTxt").text = [H.status.toUpperCase(), left].filter(Boolean).join(" · ");
   const wr = H.trades ? Math.round(H.wins / H.trades * 100) : null;
-  const card = `<div class="setup${H.status === "bought this hour" ? "" : ""}" data-state="${H.status === "bid resting" ? "pending" : H.pick ? "watching" : "closed"}">
-      <h5>${esc(H.pick ? H.pick.strike : (H.hour || "no ladder open"))}${H.pick ? ` <span class="${H.pick.side === "up" ? "pos" : "neg"}">${H.pick.side === "up" ? "YES" : "NO"} ${Math.round(H.pick.ask * 100)}¢</span>` : ""}</h5>
-      <div class="why">${esc(H.status)}</div>
-      <ul>${(H.checks || []).map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul></div>`;
   const stats = `<div><div class="big num">${money(H.balance + H.vault)}</div>
       <div class="hr-stat"><span>trades <b>${H.trades}</b></span><span>won <b>${wr == null ? "–" : wr + "%"}</b></span>
       <span>avg price <b>${H.avg_price == null ? "–" : Math.round(H.avg_price * 100) + "¢"}</b></span>
@@ -1438,18 +1435,31 @@ function renderHourly(){
       <span>open <b>${H.open}</b></span><span>started <b>${money(H.start)}</b></span></div>
       <div class="mut" style="margin-top:6px;font-size:11px">It's working if "won" stays above "avg price" over a few hundred trades.</div></div>`;
   const rows = (H.recent || []).map(r => `<li><span>${esc(String(r.ticker).replace("KXBTCD-", ""))}</span><span class="${r.pnl >= 0 ? "pos" : "neg"}">${r.pnl >= 0 ? "+" : "−"}${money(Math.abs(r.pnl))}</span></li>`).join("");
-  $("hourly").html = card + stats + `<div><div class="mut" style="font-size:11px;margin-bottom:4px">RECENT HOURS</div><ul class="hr-rows">${rows || '<li><span class="mut">none settled yet</span></li>'}</ul></div>`;
+  $("hourly").html = stats + `<div><div class="mut" style="font-size:11px;margin-bottom:4px">RECENT HOURS</div><ul class="hr-rows">${rows || '<li><span class="mut">none settled yet</span></li>'}</ul></div>`;
 }
 
 function renderSetups(){
   const L = S.setups || [];
   if (!L.length) { $("setups").html = `<div class="mut">Checklists appear once the window has prices.</div>`; return; }
   const label = {pending: "ORDER PLACED", go: "BUY", confirming: "CONFIRMING", blocked: "BLOCKED", in: "BOUGHT", watching: "WATCHING", closed: "CLOSED", off: "OFF"};
-  $("setups").html = L.map(x => `<div class="setup${isPicked(x.key) ? " picked" : ""}" data-state="${x.state}">
+  let html = L.map(x => `<div class="setup${isPicked(x.key) ? " picked" : ""}" data-state="${x.state}">
       <h5>${esc(x.name)}${x.side ? ` <span class="${x.side === "up" ? "pos" : "neg"}">${x.side.toUpperCase()}</span>` : ""}<span class="st">${label[x.state]}</span></h5>
       <div class="why">${esc(x.detail)}</div>
       <ul>${x.checks.map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
     </div>`).join("");
+  const H = S.hourly;                                 // the hourly bot shown as a card alongside the others (paper money)
+  if (H) {
+    const picked = isPicked("hourly");
+    const st = !picked ? "off" : H.status === "bid resting" ? "pending" : H.pick ? "watching" : "closed";
+    const tag = H.pick ? ` <span class="${H.pick.side === "up" ? "pos" : "neg"}">${H.pick.side === "up" ? "YES" : "NO"} ${Math.round(H.pick.ask * 100)}¢</span>` : "";
+    const why = !picked ? "turned off in Settings" : H.hour ? `ladder ${H.hour} · paper money` : "waiting for an hourly ladder · paper money";
+    html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
+      <h5>Hourly favorite${tag}<span class="st">${label[st]}</span></h5>
+      <div class="why">${esc(why)}</div>
+      <ul>${(H.checks || []).map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
+    </div>`;
+  }
+  $("setups").html = html;
 }
 
 function renderAction(){
