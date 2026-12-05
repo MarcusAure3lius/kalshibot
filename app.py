@@ -10,6 +10,7 @@ from aiohttp import web
 
 import config
 from bot.runner import Bot
+from bot import activation
 import updater
 
 WEB = os.path.join(config.ROOT, "web")
@@ -17,8 +18,18 @@ bot = Bot()
 
 
 async def index(_):
-    return web.FileResponse(os.path.join(WEB, "index.html"),
+    page = "index.html" if activation.is_unlocked() else "lock.html"
+    return web.FileResponse(os.path.join(WEB, page),
                             headers={"Cache-Control": "no-store"})   # always show the newest dashboard
+
+
+async def activate(request):
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    ok = activation.activate(body.get("phrase", ""))
+    return web.json_response({"ok": ok})
 
 
 UPDATE = {"current": updater.version(), "latest": None, "available": False, "source": "", "error": "", "checked": 0}
@@ -254,6 +265,8 @@ async def ws_handler(request):
 
 
 async def start(_):
+    if not activation.is_unlocked():
+        return web.json_response({"ok": False, "error": "Enter the access phrase first."})
     await bot.start()
     return web.json_response({"ok": bot.trading, "error": bot.error})
 
@@ -454,7 +467,7 @@ def main():
               f"  (Only one bot runs at a time so two copies can't trade at once.)\n")
         sys.exit(1)
     app = web.Application()
-    app.add_routes([web.get("/", index), web.get("/safety", safety_page), web.get("/api/safety", safety), web.get("/api/state", state), web.get("/ws", ws_handler),
+    app.add_routes([web.get("/", index), web.post("/api/activate", activate), web.get("/safety", safety_page), web.get("/api/safety", safety), web.get("/api/state", state), web.get("/ws", ws_handler),
                     web.post("/api/start", start), web.post("/api/stop", stop), web.post("/api/restart", restart),
                     web.get("/api/settings", get_settings), web.post("/api/settings", post_settings),
                     web.get("/api/presets", get_presets), web.post("/api/presets/{action}", presets_action),
