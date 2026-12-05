@@ -21,6 +21,117 @@ def root(strategy):
     return strategy.split(":", 1)[1] if ":" in strategy else strategy
 
 
+PRICE_BUCKETS = [(0, 0.80, "<80¢"), (0.80, 0.85, "80–85¢"), (0.85, 0.90, "85–90¢"),
+                 (0.90, 0.95, "90–95¢"), (0.95, 1.01, "95¢+")]
+VOL_BUCKETS = [(0, 0.8, "calm"), (0.8, 1.5, "normal"), (1.5, 1e9, "wild")]        # BTC 1-min moves, bp/s-ish
+TIME_BLOCKS = [(0, 6, "overnight"), (6, 12, "morning"), (12, 18, "afternoon"), (18, 24, "evening")]
+
+MECHANISM = {
+    "hourly": "Favorite-longshot bias: across prediction markets, longshots are overbet and favorites "
+              "underpriced, so a resting bid on a strong favorite tends to earn a small edge. A "
+              "documented reason to expect it to persist.",
+    "latefav": "Leans on the same favorite-underpricing idea as the hourly, but in the noisier "
+               "15-minute market where speed matters more. Judge it strictly.",
+    "midfav": "No documented standalone edge — it buys mid-priced favorites late. Treat any result as "
+              "a pattern until it's large and steady across different conditions.",
+    "momentum": "Bets a late move keeps going to settlement. Short-term BTC moves are close to random, "
+                "so a lasting edge here would be surprising — hold it to a high bar.",
+}
+
+
+def _edge_c(trades):
+    c = sum(t.get("contracts", 1) for t in trades)
+    return round(sum(t["pnl"] for t in trades) / c * 100, 2) if c else None
+
+
+def _group_edges(trades, key, buckets):
+    out = []
+    for lo, hi, lb in buckets:
+        g = [t for t in trades if t.get(key) is not None and lo <= t[key] < hi]
+        if g:
+            out.append({"label": lb, "n": len(g), "edge_c": _edge_c(g)})
+    return out
+
+
+def _setup_reliability(name, trades, has_markout=False, has_vol=False, mechanism=""):
+    trades = sorted([t for t in trades if t.get("pnl") is not None], key=lambda t: t.get("time") or 0)
+    n = len(trades)
+    base = {"name": name, "n": n, "mechanism": mechanism, "has_markout": has_markout, "has_vol": has_vol}
+    if n == 0:
+        return {**base, "verdict": "no settled trades yet"}
+    pnls = [t["pnl"] for t in trades]
+    contracts = sum(t.get("contracts", 1) for t in trades)
+    net = sum(pnls)
+    edge_c = round(net / contracts * 100, 2) if contracts else None
+    win_rate = sum(1 for p in pnls if p > 0) / n
+    mean = net / n
+    sd = math.sqrt(sum((p - mean) ** 2 for p in pnls) / (n - 1)) if n > 1 else 0.0
+    eq = peak = dd = 0.0
+    cur = mx = 0
+    for p in pnls:
+        eq += p
+        peak = max(peak, eq)
+        dd = min(dd, eq - peak)
+        cur = cur + 1 if p < 0 else 0
+        mx = max(mx, cur)
+    k = max(1, math.ceil(n * 0.05))
+    tail = sum(sorted(pnls)[:k]) / k                                  # mean of the worst ~5%
+    calib = []
+    for lo, hi, lb in PRICE_BUCKETS:
+        g = [t for t in trades if lo <= t["price"] < hi]
+        if g:
+            calib.append({"bucket": lb, "n": len(g), "avg_price": round(sum(t["price"] for t in g) / len(g), 3),
+                          "win_rate": round(sum(1 for t in g if t["pnl"] > 0) / len(g), 3)})
+    vol = _group_edges(trades, "vol_bp", VOL_BUCKETS) if has_vol else []
+    tod = []
+    for lo, hi, lb in TIME_BLOCKS:
+        g = [t for t in trades if t.get("hour") is not None and lo <= t["hour"] < hi]
+        if g:
+            tod.append({"label": lb, "n": len(g), "edge_c": _edge_c(g)})
+    we = [t for t in trades if t.get("weekday") in (5, 6)]
+    wd = [t for t in trades if t.get("weekday") in (0, 1, 2, 3, 4)]
+    week = []
+    if wd:
+        week.append({"label": "weekday", "n": len(wd), "edge_c": _edge_c(wd)})
+    if we:
+        week.append({"label": "weekend", "n": len(we), "edge_c": _edge_c(we)})
+    half = n // 2
+    split = None
+    if n >= 8:
+        split = {"first": _edge_c(trades[:half]), "second": _edge_c(trades[half:])}
+    times = [t["time"] for t in trades if t.get("time")]
+    span_days = round((max(times) - min(times)) / 86400, 1) if len(times) > 1 else 0
+    cal_days = len({time.localtime(t).tm_yday for t in times}) if times else 0
+    hours_seen = len({t["hour"] for t in trades if t.get("hour") is not None})
+    mo30 = [t["mo30"] for t in trades if t.get("mo30") is not None]
+    verdict = _verdict(n, edge_c, split, span_days)
+    return {**base, "contracts": round(contracts, 1), "net": round(net, 2), "edge_c": edge_c,
+            "win_rate": round(win_rate, 3), "mean": round(mean, 3), "sd": round(sd, 3),
+            "consistency": round(mean / sd, 2) if sd > 0 else None,
+            "worst": round(min(pnls), 2), "best": round(max(pnls), 2), "max_drawdown": round(dd, 2),
+            "losing_streak": mx, "tail5": round(tail, 2),
+            "markout30": round(sum(mo30) / len(mo30), 2) if mo30 else None,
+            "calibration": calib, "by_vol": vol, "by_time": tod, "by_week": week, "split": split,
+            "span_days": span_days, "cal_days": cal_days, "hours_seen": hours_seen, "verdict": verdict}
+
+
+def _verdict(n, edge_c, split, span_days):
+    if n < 30:
+        return f"Only {n} trades — too few to tell an edge from luck. A few hundred is the rough minimum."
+    if split and split["first"] is not None and split["second"] is not None and \
+            (split["first"] > 0) != (split["second"] > 0):
+        return ("The edge flips sign between the first and second half of the trades — not stable yet. "
+                "Treat it as unproven until both halves agree.")
+    if span_days < 3:
+        return (f"Covers only about {span_days} days of one market mood. Needs more varied conditions "
+                f"(up, down and flat BTC) before the number means much.")
+    if edge_c is not None and edge_c <= 0:
+        return f"Net {edge_c:+.1f}¢ a contract after fees — not currently making money."
+    both = " and both halves are positive" if split and split["first"] and split["second"] and \
+        split["first"] > 0 and split["second"] > 0 else ""
+    return f"Holding up so far: {edge_c:+.1f}¢ a contract over {n} trades across ~{span_days} days{both}. Keep watching."
+
+
 class Journal:
     def __init__(self, path=None, load_history=True):
         self.path = path or config.JOURNAL_FILE
@@ -235,6 +346,39 @@ class Journal:
                  "saved": v["saved"], "cost": v["cost"],
                  "verdict": ("helped" if v["pnl"] > 0.01 else "hurt" if v["pnl"] < -0.01 else "even")}
                 for k, v in sorted(agg.items(), key=lambda kv: kv[1]["pnl"])]
+
+    def reliability(self, now, hourly_rows=None):
+        """Per-setup read on whether an edge is real, not just how big it looks. Built from the
+        logged entry fills (15-minute setups) and the hourly's settled rows."""
+        by = defaultdict(list)
+        for f in self.fills:
+            st = f.get("strategy", "")
+            if st.startswith("exit-") or f.get("pnl") is None or f.get("price") is None:
+                continue
+            by[root(st)].append({"time": f.get("time"), "price": f["price"], "pnl": f["pnl"],
+                                  "contracts": f.get("shares") or 1, "vol_bp": f.get("vol_bp"),
+                                  "hour": f.get("hour"), "weekday": f.get("weekday"), "mo30": f.get("mo30")})
+        setups = [_setup_reliability(name, trades, has_markout=True, has_vol=True,
+                                     mechanism=MECHANISM.get(name, ""))
+                  for name, trades in by.items()]
+        if hourly_rows:                                    # hourly: one strategy per settled row
+            trades = []
+            for r in hourly_rows:
+                c = max(r.get("up", 0), r.get("down", 0)) or 1
+                t = r.get("time")
+                lt = time.localtime(t) if t else None
+                trades.append({"time": t, "price": (r.get("cost", 0) / c) if c else None, "pnl": r.get("pnl", 0),
+                               "contracts": c, "vol_bp": None, "mo30": None,
+                               "hour": lt.tm_hour if lt else None, "weekday": lt.tm_wday if lt else None})
+            trades = [t for t in trades if t["price"] is not None]
+            if trades:
+                setups.append(_setup_reliability("hourly", trades, has_markout=False, has_vol=True,
+                                                 mechanism=MECHANISM.get("hourly", "")))
+        setups.sort(key=lambda s: -s["n"])
+        return {"setups": setups,
+                "gap": "Only trades that actually filled are counted here. The bids that were placed "
+                       "and never filled aren't logged yet, so fill rate and selection bias aren't "
+                       "measured. Market-condition coverage grows only as the bot keeps running."}
 
     def recent(self, n=200):
         """Settled fills, newest first, with their trade context, for the Data tab's table.

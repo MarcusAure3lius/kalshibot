@@ -532,6 +532,16 @@ class Bot:
                 return False, "waiting for the start of the next window"
         return True, ""
 
+    def _hourly_rows(self):
+        """The hourly setup's own settled rows (real ones filtered out of the shared live log)."""
+        try:
+            ex = self.hourly._real_ex()
+            if ex is not None:
+                return [r for r in ex.settled if "hourly" in (r.get("strategies") or "")]
+            return list(self.hourly.ex.settled)
+        except Exception:
+            return []
+
     def _equity_now(self):
         marks = 0.0
         for p in self.ex.positions.values():
@@ -616,6 +626,7 @@ class Bot:
             out.update({
                 "btc_hist": list(self.btc_hist),
                 "perf": self.journal.stats(),
+                "reliability": self.journal.reliability(now, hourly_rows=self._hourly_rows()),
                 "trades": self.journal.recent(300),
                 "periods": self.journal.periods(now, "paper" if not self.ex.live else self.ex_mode),
                 "settled": list(reversed(rows)),
