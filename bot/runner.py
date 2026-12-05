@@ -59,6 +59,7 @@ class Bot:
         self.since = int(time.time())                  # account stats count from here
         self.ex.on_fill = self.engine._on_fill
         self.hourly = HourlyPaper(self.event)             # hourly ladder, paper money only
+        self.hourly.sampler = self.sampler                # BTC spot + volatility for its fair-value model
         self.hourly_multi = HourlyMulti(self.event)       # hourly ladder multi-buy DRAFT, paper money only, off by default
         self._saved = None
         config.ensure_history()

@@ -163,3 +163,35 @@ def test_restart_keeps_results_and_open_bets():
             st = third.state()
             assert st["trades"] == 1 and st["wins"] == 0 and abs(st["pnl"] + 0.85) < 1e-9 and st["open"] == 0
     asyncio.run(go())
+
+
+# ---- fair-value model (the pro method) ----
+MODELCFG = dict(BASE, HOURLY_USE_MODEL=True, HOURLY_MIN_PRICE=0.85, HOURLY_MAX_PRICE=0.98, HOURLY_MIN_EDGE=0.0)
+
+
+def test_fair_prob_above_is_monotonic_in_spot():
+    lo = hourly.fair_prob_above(59000, 58600, 600, 0.0003)
+    hi = hourly.fair_prob_above(59500, 58600, 600, 0.0003)
+    assert 0 < lo < hi < 1
+
+
+def test_model_picks_the_most_underpriced_favorite():
+    with cfg(**MODELCFG):
+        got = hourly.pick(LADDER, 600, spot=59500, sigma=0.0003)   # spot well above the strikes
+        assert got and abs(got[0]["floor_strike"] - 58599.99) < 0.1   # 58600: biggest model-vs-price gap
+
+
+def test_model_requires_the_minimum_edge():
+    with cfg(**dict(MODELCFG, HOURLY_MIN_EDGE=0.5)):
+        assert hourly.pick(LADDER, 600, spot=59500, sigma=0.0003) is None   # nothing beats the price by 50¢
+
+
+def test_model_off_falls_back_to_target_price():
+    with cfg(**dict(BASE, HOURLY_USE_MODEL=False)):
+        got = hourly.pick(LADDER, 600, spot=59500, sigma=0.0003)
+        assert got and got[3] == 0.86                              # nearest the 0.85 target, model ignored
+
+
+def test_model_defaults_on_but_hourly_isolated_and_off_by_setting():
+    assert config.DEFAULTS["HOURLY_USE_MODEL"] is True
+    assert config.DEFAULTS["HOURLY_MIN_PRICE"] == 0.85 and config.DEFAULTS["HOURLY_START_MIN"] == 10

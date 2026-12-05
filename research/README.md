@@ -103,3 +103,34 @@ Mid favorite as it is (first time a side is 65-75¢ with 5 to 1 minutes left, bu
 - Bidding at the bid with no fee instead of buying the ask is worth about 3¢ a contract on these
   numbers (an upper bound, since bids don't always fill).
 - These checks are in the bot as `MIDFAV_CONFIDENCE` (off by default).
+
+## Hourly deep optimize (Dec 5, 2026) — 188 hours (Nov 28 to Dec 5)
+
+Pulled the full KXBTCD ladder (188 hours) and tested what pros do (maker vs taker, favorite band,
+timing, calibration). Scripts: hourly_download.py, hourly_optimize.py.
+
+What the literature/pros do (sources: Bürgi–Deng / Whelan Kalshi papers on 300k contracts; NBER
+maker/taker study; botforkalshi; a Polymarket-vs-Binance-options fair-value arb paper):
+- Favorites are underpriced (favorite–longshot bias); longshots lose ~-22% after fees. Buy favorites.
+- Be a MAKER (rest bids): takers pay the fee and lose the magnitude game. Maker frequency edge
+  (~+5.3c) beats the magnitude deficit (~-3.4c) for a net maker favorite edge of ~+1.9c.
+- Pros run a fair-value model (BTC spot+vol or Binance options) and trade mispriced strikes, plus
+  cross-strike monotonicity arbitrage on the ladder. Direct 1-hour direction prediction is ~noise.
+
+What our 188 hours show (maker = rest the favorite's bid, no fee):
+- CALIBRATION confirms the bias here: 70c favorites win 72%, 75c→77%, 80c→81%, 90c→94% — all win
+  MORE than their price. Buying favorites as a maker is +EV; buying longshots is not.
+- BAND: targeting ~90-92c favorites is the sweet spot (85-99c band = +2.7c/contract, both halves
+  positive). The very heavy 95-99c is flat; 80-90c is negative; taker is ~1.3c worse everywhere.
+- TIMING is the biggest lever: entering at 15-20 min left is ~flat; 10 min = +2.3c (both halves);
+  3 min = +3.2c (both halves). The current bot entering at 20 min sits in the dead zone.
+- SPREAD: tight (<=2c) is a touch steadier.
+- Slicing further (one minute + tight band + tight spread) overfits — halves diverge; don't trust it.
+
+Optimized hourly params (vs current 75-94c / start 20m): MIN 0.85, MAX 0.98, TARGET 0.90,
+START_MIN 10, END_S ~120, MAX_SPREAD 0.02, maker (already).
+
+Dollar reality: the robust maker edge is ~+2c/contract/hour = ~$0.02/contract/hour, ~$0.48/
+contract/day, and resting bids don't always fill so realized is lower. Real but tiny, from 7.8
+days of one (falling) regime. Keep it on PAPER with the optimized params until it proves out
+over more hours and regimes before any real money.

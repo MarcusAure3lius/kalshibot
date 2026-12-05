@@ -22,6 +22,7 @@ import time
 import types
 
 import config
+from bot.model import norm_cdf
 from bot.exchange import PaperExchange, position_from_dict, position_to_dict
 from bot.kalshi import parse_market
 from bot.vault import Vault
@@ -46,11 +47,34 @@ def side_prices(m):
     return "down", round(1 - ya, 4), round(1 - yb, 4)
 
 
-def pick(markets, seconds_left):
-    """The strike to buy now, or None: favorite priced in the band, tight spread, closest to the
-    target price (ties: more volume). Returns (market dict, side, bid, ask)."""
+def _strike(m):
+    for key in ("floor_strike", "cap_strike", "strike"):
+        v = _f(m.get(key))
+        if v:
+            return v
+    return None
+
+
+def fair_prob_above(spot, strike, seconds_left, sigma_per_s):
+    """Lognormal, no drift: P(BTC at close > strike), from your own spot + volatility. This is the
+    bot's independent fair value, the same idea the pros trade against the market price."""
+    if not spot or not strike or not sigma_per_s or seconds_left <= 0:
+        return None
+    import math
+    sd = sigma_per_s * math.sqrt(seconds_left)
+    if sd <= 1e-9:
+        return 1.0 if spot >= strike else 0.0
+    return min(max(norm_cdf(math.log(spot / strike) / sd), 0.002), 0.998)
+
+
+def pick(markets, seconds_left, spot=None, sigma=None):
+    """The strike to buy now, or None. With the fair-value model on (and spot+vol available), bid the
+    favorite the market underprices most (model prob of the side minus its ask), within the band and a
+    tight spread. With the model off, fall back to the favorite nearest the target price.
+    Returns (market dict, side, bid, ask)."""
     if not (config.HOURLY_END_S <= seconds_left <= config.HOURLY_START_MIN * 60):
         return None
+    use_model = config.HOURLY_USE_MODEL and spot and sigma
     best, key = None, None
     for m in markets:
         sp = side_prices(m)
@@ -61,7 +85,17 @@ def pick(markets, seconds_left):
             continue
         if ask - bid > config.HOURLY_MAX_SPREAD + 1e-9:
             continue
-        k = (abs(ask - config.HOURLY_TARGET_PRICE), -(_f(m.get("volume_fp")) or 0))
+        if use_model:
+            p_up = fair_prob_above(spot, _strike(m), seconds_left, sigma)
+            if p_up is None:
+                continue
+            p_side = p_up if side == "up" else 1 - p_up
+            edge = p_side - ask                               # how underpriced the favorite is
+            if edge < config.HOURLY_MIN_EDGE - 1e-9:
+                continue
+            k = (-round(edge, 4), -(_f(m.get("volume_fp")) or 0))   # biggest edge first, then most volume
+        else:
+            k = (abs(ask - config.HOURLY_TARGET_PRICE), -(_f(m.get("volume_fp")) or 0))
         if key is None or k < key:
             best, key = (m, side, bid, ask), k
     return best
@@ -69,6 +103,7 @@ def pick(markets, seconds_left):
 
 class HourlyPaper:
     def __init__(self, events=None):
+        self.sampler = None                               # the runner sets this: BTC spot + volatility
         self._events = events or (lambda *a, **k: None)
         self.ex = PaperExchange(self._quiet)
         self.ex.mode_name = lambda: MODE_NAME
@@ -155,10 +190,14 @@ class HourlyPaper:
         if not ms:
             return
         left = close - now
+        spot = sigma = None
+        if self.sampler is not None:
+            spot = self.sampler.samples[-1][1] if getattr(self.sampler, "samples", None) else None
+            sigma = self.sampler.sigma()
         if self.pending:
             await self._manage_pending(client, ms, now)
-        p = pick(ms, left)
-        self._show(event, left, ms, p, now)
+        p = pick(ms, left, spot, sigma)
+        self._show(event, left, ms, p, now, spot, sigma)
         if event in self.entered or self.pending or not p:
             if not p:
                 self.since.clear()
@@ -267,13 +306,23 @@ class HourlyPaper:
             self._save()
 
     # ---------- dashboard ----------
-    def _show(self, event, left, ms, p, now):
+    def _show(self, event, left, ms, p, now, spot=None, sigma=None):
         m = p[0] if p else None
         checks = [{"label": f"Last {config.HOURLY_START_MIN} min of the hour (not the final {config.HOURLY_END_S}s)",
                    "ok": config.HOURLY_END_S <= left <= config.HOURLY_START_MIN * 60, "val": f"{left / 60:.0f} min left"},
                   {"label": f"A favorite at {config.HOURLY_MIN_PRICE * 100:.0f}-{config.HOURLY_MAX_PRICE * 100:.0f}¢ with a tight spread",
-                   "ok": bool(p), "val": f"{_label(m)} {('Yes' if p[1] == 'up' else 'No')} {p[3] * 100:.0f}¢" if p else "–"},
-                  {"label": "One trade per hour", "ok": event not in self.entered, "val": ""}]
+                   "ok": bool(p), "val": f"{_label(m)} {('Yes' if p[1] == 'up' else 'No')} {p[3] * 100:.0f}¢" if p else "–"}]
+        if config.HOURLY_USE_MODEL:
+            edge = None
+            if p and spot and sigma:
+                pu = fair_prob_above(spot, _strike(m), left, sigma)
+                if pu is not None:
+                    ps = pu if p[1] == "up" else 1 - pu
+                    edge = ps - p[3]
+            checks.append({"label": "Fair value beats the price (model edge)",
+                           "ok": edge is not None and edge >= config.HOURLY_MIN_EDGE - 1e-9,
+                           "val": "–" if edge is None else f"{edge * 100:+.1f}¢"})
+        checks.append({"label": "One trade per hour", "ok": event not in self.entered, "val": ""})
         if p:
             held = now - self.since.get((m["ticker"], p[1]), now)
             checks.append({"label": f"Holds for {config.HOURLY_CONFIRM_S}s", "ok": held >= config.HOURLY_CONFIRM_S,
