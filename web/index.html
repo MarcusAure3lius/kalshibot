@@ -376,54 +376,45 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--down);bo
 .dv-table .pos{color:var(--up)}.dv-table .neg{color:var(--down)}
 .dv-table .tag{font-size:9px;padding:1px 5px;border-radius:3px;background:var(--panel2);border:1px solid var(--line)}
 .dv-empty{color:var(--muted);font-size:12px;padding:20px;text-align:center}
-/* ---------- live HUD (SWITCH UI) — cosmetic shell over real data ---------- */
-.hyper{position:fixed;inset:0;z-index:70;background:radial-gradient(ellipse at center,#061018 0,#02040a 70%);
-  color:#39ff9a;overflow:hidden;font-family:var(--mono);--hy:#39ff9a;--hy2:#19d0ff;--hy3:#ff3b6b}
+/* ---------- dense desk (SWITCH UI) — cosmetic shell over real data ---------- */
+.hyper{position:fixed;inset:0;z-index:70;background:#05070c;color:#8affc9;overflow:hidden;
+  font-family:var(--mono);display:flex;flex-direction:column;--hy:#3dffa6;--hy2:#19d0ff;--hy3:#ff466e;--hya:#ffcf4d;--ln:rgba(61,255,166,.18)}
 .hyper[hidden]{display:none}
 .hyper .pos{color:var(--hy)} .hyper .neg{color:var(--hy3)}
-.hy-matrix{position:absolute;inset:0;opacity:.14;pointer-events:none;z-index:1}
-.hy-torus{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:2;pointer-events:none}
-.hy-scan{position:absolute;inset:0;pointer-events:none;z-index:6;mix-blend-mode:overlay;
-  background:repeating-linear-gradient(0deg,rgba(57,255,154,.05) 0,rgba(57,255,154,.05) 1px,transparent 2px,transparent 4px);
-  animation:hyscan 7s linear infinite}
-@keyframes hyscan{from{background-position-y:0}to{background-position-y:120px}}
-.hy-fly{position:absolute;inset:0;pointer-events:none;z-index:3;overflow:hidden}
-.hy-flytok{position:absolute;white-space:nowrap;font-size:12px;opacity:.55;will-change:transform;animation:hyfly linear forwards}
-@keyframes hyfly{from{transform:translateX(-25vw)}to{transform:translateX(125vw)}}
-.hy-top{position:absolute;top:0;left:0;right:0;z-index:7;display:flex;align-items:center;gap:14px;padding:12px 18px}
-.hy-brand{font-size:14px;letter-spacing:.18em;text-shadow:0 0 10px var(--hy)}
-.hy-dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--hy);box-shadow:0 0 12px var(--hy);animation:hyblink .9s steps(2) infinite}
-.hy-dot.live{background:var(--hy3);box-shadow:0 0 12px var(--hy3)}
-.hy-ver{color:var(--hy2);opacity:.8;font-size:11px;margin-left:6px}
-@keyframes hyblink{50%{opacity:.2}}
-.hy-status{margin-left:auto;color:var(--hy2);letter-spacing:.16em;font-size:13px;text-shadow:0 0 10px var(--hy2)}
-.hy-top .btn{position:relative;z-index:8;border-color:var(--hy);color:var(--hy)}
-.hy-core{position:absolute;inset:0;z-index:4;display:flex;align-items:center;justify-content:center;pointer-events:none}
-.hy-price{text-align:center}
-.hy-big{font-size:clamp(40px,6.5vw,92px);line-height:1;font-weight:700;letter-spacing:-2px;
-  text-shadow:0 0 24px var(--hy),0 0 50px rgba(57,255,154,.4);font-variant-numeric:tabular-nums;transition:color .2s}
-.hy-k{font-size:11px;letter-spacing:.16em;color:var(--hy2);opacity:.8;margin:4px 0}
-.hy-delta{font-weight:700}
-.hy-hud{position:absolute;z-index:5;min-width:150px}
-.hy-m{font-size:clamp(20px,2.4vw,30px);text-shadow:0 0 12px var(--hy);font-variant-numeric:tabular-nums;line-height:1.1}
-.hy-tl{top:64px;left:28px} .hy-tr{top:64px;right:28px;text-align:right}
-.hy-ml{top:44%;left:28px} .hy-mr{top:44%;right:28px;text-align:right}
-.hy-bl{bottom:70px;left:28px} .hy-br{bottom:70px;right:28px;text-align:right}
-.hy-vs{font-size:12px;opacity:.6} #hyMkt{color:var(--hy2)}
-.hy-pbar{height:4px;background:rgba(255,255,255,.08);border-radius:3px;margin-top:6px;overflow:hidden;display:flex}
-.hy-pbar span{display:block;height:100%} #hyBotBar{background:var(--hy);box-shadow:0 0 8px var(--hy)} #hyMktBar{background:var(--hy2);opacity:.5}
-#hyFupBar{background:var(--hy);box-shadow:0 0 8px var(--hy)}
-.hy-flow{display:flex;gap:10px;font-size:15px;justify-content:flex-start}
-.hy-mr .hy-flow{justify-content:flex-end}
-.hy-setup{position:absolute;left:50%;bottom:120px;transform:translateX(-50%);z-index:5;text-align:center;
-  font-size:clamp(16px,2vw,24px);letter-spacing:.14em;text-shadow:0 0 16px var(--hy);white-space:nowrap}
-.hy-setup.sig{animation:hypulse .6s ease-in-out infinite}
-@keyframes hypulse{50%{opacity:.4;text-shadow:0 0 30px var(--hy)}}
-.hy-foot{position:absolute;bottom:0;left:0;right:0;z-index:5;padding:9px 0;border-top:1px solid rgba(57,255,154,.2);
-  background:rgba(2,8,16,.5);overflow:hidden}
-.hy-tape{display:inline-block;white-space:nowrap;font-size:13px;letter-spacing:.05em;will-change:transform;animation:hytape 22s linear infinite}
-.hy-tape span{margin:0 18px;opacity:.85} .hy-tape b{color:var(--hy2)}
-@keyframes hytape{from{transform:translateX(5vw)}to{transform:translateX(-100%)}}
+.hd-matrix{position:absolute;inset:0;opacity:.08;pointer-events:none;z-index:0}
+.hd-top{position:relative;z-index:3;display:flex;align-items:center;gap:12px;padding:8px 14px;border-bottom:1px solid var(--ln);background:rgba(4,8,14,.7)}
+.hd-logo{font-size:13px;letter-spacing:.12em;text-shadow:0 0 8px var(--hy)} .hd-logo i{color:var(--hy2);font-style:normal;opacity:.75;font-size:11px}
+.hd-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--hy);box-shadow:0 0 10px var(--hy);animation:hdblink .9s steps(2) infinite}
+.hd-dot.live{background:var(--hy3);box-shadow:0 0 10px var(--hy3)}
+@keyframes hdblink{50%{opacity:.2}}
+.hd-chip{font-size:11px;color:var(--hy2);opacity:.85;letter-spacing:.06em} .hd-chip b{color:#cffff0;text-shadow:0 0 6px var(--hy)}
+.hd-pnl{margin-left:auto;font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 14px currentColor}
+.hd-clock{font-size:17px;font-variant-numeric:tabular-nums;color:var(--hya);text-shadow:0 0 8px var(--hya);min-width:62px;text-align:center}
+.hd-status{font-size:12px;letter-spacing:.14em;color:var(--hy2);text-shadow:0 0 8px var(--hy2);min-width:88px}
+.hd-top .btn{border-color:var(--hy);color:var(--hy)}
+.hd-grid{position:relative;z-index:2;flex:1;display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr;gap:7px;padding:8px;min-height:0}
+.hd-wide{grid-column:span 2}
+@media(max-width:860px){.hd-grid{grid-template-columns:repeat(2,1fr)}.hd-wide{grid-column:span 2}}
+.hd-p{position:relative;border:1px solid var(--ln);border-radius:5px;background:linear-gradient(180deg,rgba(10,22,20,.5),rgba(5,10,14,.55));
+  padding:5px 7px;overflow:hidden;display:flex;flex-direction:column;min-height:0;box-shadow:inset 0 0 20px rgba(61,255,166,.04)}
+.hd-p::before{content:"";position:absolute;top:0;left:-30%;width:30%;height:1px;background:linear-gradient(90deg,transparent,var(--hy),transparent);animation:hdscan 2.6s linear infinite}
+@keyframes hdscan{to{left:120%}}
+.hd-l{font-size:8.5px;letter-spacing:.14em;color:var(--hy2);opacity:.9;margin-bottom:3px;display:flex;justify-content:space-between}
+.hd-l .hd-r{color:#cffff0;opacity:.9}
+.hd-cv{flex:1;width:100%;min-height:0}
+.hd-wal{display:flex;flex-direction:column;gap:1px} .hd-big{font-size:clamp(16px,2vw,26px);font-weight:700;font-variant-numeric:tabular-nums;text-shadow:0 0 12px var(--hy)}
+.hd-k{font-size:9px;color:var(--hy2);opacity:.8}
+.hd-board{flex:1;display:flex;flex-direction:column;justify-content:center;gap:2px;font-size:10.5px;font-variant-numeric:tabular-nums}
+.hd-board .row{display:flex;justify-content:space-between;padding:1px 0;border-bottom:1px solid rgba(61,255,166,.07)}
+.hd-board .row b{color:#cffff0}
+.hd-set{flex:1;display:flex;flex-direction:column;justify-content:center;gap:3px;font-size:10px}
+.hd-set .s{display:flex;align-items:center;gap:6px} .hd-set .d{width:7px;height:7px;border-radius:50%;background:#2a4038;flex:none}
+.hd-set .d.on{background:var(--hy);box-shadow:0 0 7px var(--hy)} .hd-set .d.sig{background:var(--hya);box-shadow:0 0 7px var(--hya);animation:hdblink .5s steps(2) infinite}
+.hd-set .d.in{background:var(--hy2);box-shadow:0 0 7px var(--hy2)}
+.hd-foot{position:relative;z-index:3;border-top:1px solid var(--ln);background:rgba(4,8,14,.7);overflow:hidden;padding:6px 0}
+.hd-tape{display:inline-block;white-space:nowrap;font-size:12px;animation:hdtape 26s linear infinite}
+.hd-tape span{margin:0 16px;opacity:.85} .hd-tape b{color:var(--hy2)}
+@keyframes hdtape{from{transform:translateX(4vw)}to{transform:translateX(-100%)}}
 .dv-sub{display:flex;gap:6px;margin-bottom:4px}
 .dv-sub .sub{font-size:11px;letter-spacing:.05em;opacity:.6}
 .dv-sub .sub.on{opacity:1;border-color:var(--cyan);color:var(--cyan)}
@@ -537,35 +528,32 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 </section>
 
 <section class="hyper" id="hyperUi" hidden aria-hidden="true">
-  <div class="hy-scan"></div>
-  <canvas id="hyMatrix" class="hy-matrix"></canvas>
-  <canvas id="hyTorus" class="hy-torus"></canvas>
-  <div class="hy-fly" id="hyFly"></div>
-
-  <header class="hy-top">
-    <div class="hy-brand"><span class="hy-dot" id="hyDot"></span> BEN OTTENBREIT&rsquo;S BOT <span class="hy-ver">// BTC 15M CORE</span></div>
-    <div class="hy-status" id="hyStatus">◉ BOOTING</div>
+  <canvas id="hyMatrix" class="hd-matrix"></canvas>
+  <header class="hd-top">
+    <span class="hd-logo"><span class="hd-dot" id="hdDot"></span> BEN OTTENBREIT&rsquo;S BOT <i>// BTC 15M DESK</i></span>
+    <span class="hd-chip">WIN <b id="hdWin">—</b></span>
+    <span class="hd-chip">σ <b id="hdSig">—</b></span>
+    <span class="hd-chip">BOT·UP <b id="hdBot">—</b></span>
+    <span class="hd-pnl" id="hdPnl">—</span>
+    <span class="hd-clock" id="hdClock">--:--</span>
+    <span class="hd-status" id="hdStatus">◉ BOOTING</span>
     <button class="btn" id="hyExit">NORMAL UI</button>
   </header>
-
-  <div class="hy-core">
-    <div class="hy-price"><div class="hy-k">BTC / USD</div><div class="hy-big" id="hyPrice">—</div>
-      <div class="hy-k"><span id="hyTgt">target —</span> · <span id="hyDelta" class="hy-delta">Δ —</span></div></div>
+  <div class="hd-grid">
+    <div class="hd-p"><div class="hd-l">WALLET</div><div class="hd-wal"><div class="hd-big" id="hdBal">—</div><div class="hd-k" id="hdAcct">—</div></div><canvas class="hd-cv" data-d="spark"></canvas></div>
+    <div class="hd-p hd-wide"><div class="hd-l">BTC-PERP · 1s<span class="hd-r" id="hdPx">—</span></div><canvas class="hd-cv" data-d="candles"></canvas></div>
+    <div class="hd-p"><div class="hd-l">FLOW TOXICITY</div><canvas class="hd-cv" data-d="flow"></canvas></div>
+    <div class="hd-p"><div class="hd-l">DECISION FENCE</div><canvas class="hd-cv" data-d="fence"></canvas></div>
+    <div class="hd-p hd-wide"><div class="hd-l">QUOTE CORRIDOR<span class="hd-r" id="hdTgt">—</span></div><canvas class="hd-cv" data-d="corridor"></canvas></div>
+    <div class="hd-p"><div class="hd-l">QUOTE BOARD</div><div class="hd-board" id="hdBoard"></div></div>
+    <div class="hd-p"><div class="hd-l">VOLATILITY</div><canvas class="hd-cv" data-d="vol"></canvas></div>
+    <div class="hd-p"><div class="hd-l">FILL CURVE</div><canvas class="hd-cv" data-d="fill"></canvas></div>
+    <div class="hd-p"><div class="hd-l">OUTCOMES</div><canvas class="hd-cv" data-d="outcomes"></canvas></div>
+    <div class="hd-p"><div class="hd-l">EQUITY TODAY</div><canvas class="hd-cv" data-d="equity"></canvas></div>
+    <div class="hd-p"><div class="hd-l">SETUPS</div><div class="hd-set" id="hdSet"></div></div>
+    <div class="hd-p"><div class="hd-l">CORE</div><canvas class="hd-cv" data-d="torus"></canvas></div>
   </div>
-
-  <!-- floating readouts, no boxes -->
-  <div class="hy-hud hy-tl"><div class="hy-k">WINDOW ENDS IN</div><div class="hy-m" id="hyClock">--:--</div><div class="hy-k" id="hyWin">—</div></div>
-  <div class="hy-hud hy-tr"><div class="hy-k">BOT vs KALSHI · UP</div><div class="hy-m"><span id="hyBot" class="pos">—</span> <span class="hy-vs">vs</span> <span id="hyMkt">—</span></div>
-    <div class="hy-pbar"><span id="hyBotBar"></span><span id="hyMktBar"></span></div></div>
-  <div class="hy-hud hy-ml"><div class="hy-k">LIVE FLOW</div><div class="hy-flow"><span class="pos" id="hyFup">UP —</span><span class="neg" id="hyFdn">DOWN —</span></div>
-    <div class="hy-pbar"><span id="hyFupBar" class="pos"></span></div></div>
-  <div class="hy-hud hy-mr"><div class="hy-k">VOLATILITY · ±15MIN</div><div class="hy-m" id="hyVol">—</div><div class="hy-k" id="hySpin">spin ∝ σ</div></div>
-  <div class="hy-hud hy-bl"><div class="hy-k">ACCOUNT</div><div class="hy-m" id="hyBal">—</div><div class="hy-k" id="hyAcct">—</div></div>
-  <div class="hy-hud hy-br"><div class="hy-k">TODAY</div><div class="hy-m" id="hyPnl">—</div><div class="hy-k" id="hyWins">—</div></div>
-
-  <div class="hy-setup" id="hySetup">INITIALIZING</div>
-
-  <footer class="hy-foot"><div class="hy-tape" id="hyTape"></div></footer>
+  <footer class="hd-foot"><div class="hd-tape" id="hdTape"></div></footer>
 </section>
 
 <main class="grid">
@@ -1053,152 +1041,115 @@ $("closeData").onclick = () => openData(false);
 $("dataExport").onclick = exportData;
 document.addEventListener("keydown", e => { if (e.key === "Escape" && dataOpen) openData(false); });
 
-/* ============ SWITCH UI: a flashy live HUD over the real bot data (changes no bot logic) ============ */
+/* ============ SWITCH UI: dense live desk over the real bot data (changes no bot logic) ============ */
 window.hyperOn = false;
 (function(){
-  let raf = null, timers = [], A = 0, B = 0, spin = 0.9, lastPrice = null, lastSig = false;
-  const C2 = s => s == null ? "–" : (s * 100).toFixed(0) + "¢";
+  let raf=null, timers=[], T=0, pxBuf=[], eqBuf=[], outc=[0,0,0,0,0,0,0,0], fillPhase=0;
+  const F2=v=>v==null?"–":(v*100).toFixed(0)+"¢";
+  const panels=()=>Array.from(document.querySelectorAll("#hyperUi .hd-cv"));
+  function sizeAll(){ panels().forEach(c=>{ c.width=c.clientWidth*devicePixelRatio|0; c.height=c.clientHeight*devicePixelRatio|0; const x=c.getContext("2d"); x.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0); });
+    const m=$("hyMatrix"); m.width=innerWidth; m.height=innerHeight; }
+  const ctx=c=>{ const x=c.getContext("2d"); return [x,c.clientWidth,c.clientHeight]; };
 
-  // --- glowing 3D torus (projected points), reacts to the data ---
-  let tcx, TR;
-  function torusInit(){
-    const c = $("hyTorus"); TR = Math.min(innerWidth, innerHeight) * 0.46;
-    c.width = TR; c.height = TR; tcx = c.getContext("2d");
-  }
-  function torus(){
-    if (!tcx) return;
-    const w = TR, x = tcx; x.clearRect(0, 0, w, w);
-    const cA = Math.cos(A), sA = Math.sin(A), cB = Math.cos(B), sB = Math.sin(B), R = w * 0.17, r = w * 0.072;
-    // delta tints the ring: up = green, down = red
-    const d = (S && S.window && S.window.strike && S.price) ? S.price - S.window.strike : 0;
-    const col = d > 3 ? "57,255,154" : d < -3 ? "255,59,107" : "25,208,255";
-    for (let j = 0; j < 6.28; j += 0.18){
-      const ct = Math.cos(j), st = Math.sin(j);
-      for (let i = 0; i < 6.28; i += 0.055){
-        const cp = Math.cos(i), sp = Math.sin(i), ox = (R + r * cp) * ct, oy = (R + r * cp) * st, oz = r * sp;
-        let yx = ox, yy = oy * cA - oz * sA, yz = oy * sA + oz * cA;      // rot X
-        let zx = yx * cB - yz * sB, zz = yx * sB + yz * cB;              // rot Y
-        const p = 1 / (1 - zz / (w * 1.3)), px = w / 2 + zx * p, py = w / 2 + yy * p;
-        const lum = Math.max(0.12, (cp * 0.6 + sp * 0.4 + 1) / 2);
-        x.fillStyle = `rgba(${col},${lum})`;
-        const sz = p * 1.7;
-        x.fillRect(px, py, sz, sz);
-      }
-    }
-    // signal makes it flare
-    if (lastSig){ x.globalAlpha = 0.5; x.fillStyle = `rgba(${col},0.08)`; x.beginPath(); x.arc(w/2, w/2, R*1.4, 0, 6.3); x.fill(); x.globalAlpha = 1; }
-    A += spin * 0.02; B += spin * 0.012;
+  // rolling buffers fed from real state
+  function pushBufs(){
+    const p=S&&S.price; if(p!=null){ pxBuf.push(p); if(pxBuf.length>160) pxBuf.shift(); }
+    const t=S&&S.perf&&S.perf.total; if(t!=null){ eqBuf.push(t); if(eqBuf.length>120) eqBuf.shift(); }
   }
 
-  // --- matrix backdrop ---
-  let mcx, drops = [];
-  function matrixInit(){ const c = $("hyMatrix"); c.width = innerWidth; c.height = innerHeight; mcx = c.getContext("2d"); drops = new Array(Math.ceil(c.width / 14)).fill(0).map(() => Math.random() * c.height); }
-  function matrix(){ const c = $("hyMatrix"); if (!mcx) return; mcx.fillStyle = "rgba(2,4,10,0.1)"; mcx.fillRect(0, 0, c.width, c.height); mcx.fillStyle = "#1f9a63"; mcx.font = "13px monospace";
-    for (let i = 0; i < drops.length; i++){ mcx.fillText("01"[(Math.random()*2)|0], i * 14, drops[i]); drops[i] = drops[i] > c.height && Math.random() > 0.97 ? 0 : drops[i] + 14; } }
+  // ---- draws ----
+  function dSpark(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h); const d=pxBuf.slice(-60); if(d.length<2)return;
+    const mn=Math.min(...d),mx=Math.max(...d),rg=mx-mn||1; x.strokeStyle="#3dffa6";x.lineWidth=1.5;x.beginPath();
+    d.forEach((v,i)=>{const X=i/(d.length-1)*w,Y=h-(v-mn)/rg*h; i?x.lineTo(X,Y):x.moveTo(X,Y);}); x.stroke();
+    x.fillStyle="rgba(61,255,166,.12)";x.lineTo(w,h);x.lineTo(0,h);x.fill(); }
+  function dCandles(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h);
+    const src=pxBuf.length>8?pxBuf:[]; if(src.length<8){dGridEmpty(x,w,h);return;}
+    const N=24, per=Math.max(1,Math.floor(src.length/N)), cs=[];
+    for(let i=0;i<src.length;i+=per){ const seg=src.slice(i,i+per); if(!seg.length)continue; cs.push([seg[0],Math.max(...seg),Math.min(...seg),seg[seg.length-1]]); }
+    const all=cs.flat(), mn=Math.min(...all),mx=Math.max(...all),rg=mx-mn||1, cw=w/cs.length, bw=Math.max(2,cw*.6);
+    cs.forEach((o,i)=>{ const cx=i*cw+cw/2, Y=v=>h-(v-mn)/rg*(h-6)-3, up=o[3]>=o[0], col=up?"#3dffa6":"#ff466e";
+      x.strokeStyle=col;x.fillStyle=col; x.beginPath();x.moveTo(cx,Y(o[1]));x.lineTo(cx,Y(o[2]));x.stroke();
+      const yo=Y(o[0]),yc=Y(o[3]); x.globalAlpha=up?1:.85; x.fillRect(cx-bw/2,Math.min(yo,yc),bw,Math.max(2,Math.abs(yc-yo))); x.globalAlpha=1; }); }
+  function dGridEmpty(x,w,h){ x.strokeStyle="rgba(61,255,166,.12)"; for(let i=1;i<4;i++){x.beginPath();x.moveTo(0,h*i/4);x.lineTo(w,h*i/4);x.stroke();} }
+  function dFlow(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h); const Fl=S&&S.flow; let u=.5;
+    if(Fl&&(Fl.up+Fl.down))u=Fl.up/(Fl.up+Fl.down);
+    const n=16; for(let i=0;i<n;i++){ const up=Math.random()<u, v=.2+Math.random()*.8, bh=v*h*.9;
+      x.fillStyle=up?"#3dffa6":"#ff466e"; x.globalAlpha=.5+.5*Math.random(); x.fillRect(i*w/n+1,(up?h/2-bh/2:h/2-bh/2),w/n-2,bh); }
+    x.globalAlpha=1; x.strokeStyle="rgba(255,255,255,.15)";x.beginPath();x.moveTo(0,h/2);x.lineTo(w,h/2);x.stroke(); }
+  function dFence(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h); const p=(S&&S.window&&S.window.p_up); const v=p==null?.5:p;
+    const cx=w/2,cy=h*.8,R=Math.min(w,h)*.7; x.lineWidth=7;
+    x.strokeStyle="rgba(61,255,166,.12)";x.beginPath();x.arc(cx,cy,R,Math.PI,0);x.stroke();
+    x.strokeStyle=v>.5?"#3dffa6":"#ff466e";x.beginPath();x.arc(cx,cy,R,Math.PI,Math.PI+v*Math.PI);x.stroke();
+    const a=Math.PI+v*Math.PI; x.strokeStyle="#cffff0";x.lineWidth=2;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+Math.cos(a)*R,cy+Math.sin(a)*R);x.stroke();
+    x.fillStyle="#cffff0";x.font="bold 15px monospace";x.textAlign="center";x.fillText(p==null?"–":Math.round(v*100)+"%",cx,cy-6); x.textAlign="left"; }
+  function dCorridor(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h); const d=pxBuf.slice(-120); if(d.length<2){dGridEmpty(x,w,h);return;}
+    const W=S&&S.window, strike=W&&W.strike, all=d.concat(strike?[strike]:[]), mn=Math.min(...all),mx=Math.max(...all),rg=mx-mn||1, Y=v=>h-(v-mn)/rg*(h-8)-4;
+    if(strike){ x.fillStyle="rgba(25,208,255,.08)"; const ys=Y(strike); x.fillRect(0,ys-8,w,16); x.strokeStyle="rgba(25,208,255,.5)";x.setLineDash([4,4]);x.beginPath();x.moveTo(0,ys);x.lineTo(w,ys);x.stroke();x.setLineDash([]); }
+    x.strokeStyle="#3dffa6";x.lineWidth=1.6;x.beginPath(); d.forEach((v,i)=>{const X=i/(d.length-1)*w; i?x.lineTo(X,Y(v)):x.moveTo(X,Y(v));}); x.stroke();
+    const lx=w,ly=Y(d[d.length-1]); x.fillStyle="#cffff0";x.beginPath();x.arc(lx-2,ly,2.5,0,6.3);x.fill(); }
+  function dVol(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h); const sig=(S&&S.sigma||0)*1e4; const n=40,T2=T/8;
+    x.strokeStyle="#ffcf4d";x.lineWidth=1.5;x.beginPath(); for(let i=0;i<w;i++){ const y=h/2+Math.sin(i*.08+T2)*(h*.3)*(.4+Math.min(1,sig/2)); i?x.lineTo(i,y):x.moveTo(i,y);} x.stroke();
+    x.fillStyle="#ffcf4d";x.font="bold 13px monospace";x.fillText(sig?sig.toFixed(2)+" bp/s":"–",4,13); }
+  function dFill(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h); fillPhase+=.03;
+    x.strokeStyle="#19d0ff";x.lineWidth=1.8;x.beginPath(); for(let i=0;i<=w;i++){ const t=i/w, y=h-(1-Math.exp(-3*t*(1+.2*Math.sin(fillPhase))))*h*.9-3; i?x.lineTo(i,y):x.moveTo(i,y);} x.stroke();
+    x.fillStyle="rgba(25,208,255,.1)";x.lineTo(w,h);x.lineTo(0,h);x.fill(); }
+  function dOutcomes(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h);
+    outc=outc.map((v,i)=>{ const target=Math.exp(-Math.pow(i-5.2,2)/4); return v+(target-v)*.1+ (Math.random()-.5)*.02; });
+    const mx=Math.max(...outc)||1,bw=w/outc.length; outc.forEach((v,i)=>{ const bh=Math.max(1,v/mx*h*.9); x.fillStyle=i>=5?"#3dffa6":"#ff466e"; x.globalAlpha=.85; x.fillRect(i*bw+1,h-bh,bw-2,bh);}); x.globalAlpha=1; }
+  function dEquity(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h); const d=eqBuf.length>1?eqBuf:[0,0];
+    const mn=Math.min(0,...d),mx=Math.max(.01,...d),rg=mx-mn||1,Y=v=>h-(v-mn)/rg*(h-6)-3,z=Y(0);
+    x.strokeStyle="rgba(255,255,255,.12)";x.setLineDash([3,3]);x.beginPath();x.moveTo(0,z);x.lineTo(w,z);x.stroke();x.setLineDash([]);
+    const last=d[d.length-1],col=last>=0?"#3dffa6":"#ff466e"; x.strokeStyle=col;x.lineWidth=1.8;x.beginPath();
+    d.forEach((v,i)=>{const X=i/(d.length-1)*w; i?x.lineTo(X,Y(v)):x.moveTo(X,Y(v));}); x.stroke();
+    x.fillStyle=col.replace(")",",.12)").replace("#","rgba(").length?col:col; x.globalAlpha=.12;x.lineTo(w,z);x.lineTo(0,z);x.fillStyle=col;x.fill();x.globalAlpha=1; }
+  let tA=0,tB=0;
+  function dTorus(c){ const [x,w,h]=ctx(c); x.clearRect(0,0,w,h); const R=Math.min(w,h)*.3,r=R*.42,d=(S&&S.window&&S.window.strike&&S.price)?S.price-S.window.strike:0;
+    const col=d>3?"61,255,166":d<-3?"255,70,110":"25,208,255",cA=Math.cos(tA),sA=Math.sin(tA),cB=Math.cos(tB),sB=Math.sin(tB);
+    for(let j=0;j<6.28;j+=.3)for(let i=0;i<6.28;i+=.1){ const cp=Math.cos(i),sp=Math.sin(i),ct=Math.cos(j),st=Math.sin(j),ox=(R+r*cp)*ct,oy=(R+r*cp)*st,oz=r*sp;
+      let yy=oy*cA-oz*sA,yz=oy*sA+oz*cA,zx=ox*cB-yz*sB; const pp=1/(1-((ox*sB+yz*cB)/(w))); x.fillStyle="rgba("+col+","+(.3+.7*(sp+1)/2)+")"; x.fillRect(w/2+zx*pp,h/2+yy*pp,1.6,1.6);} 
+    const sig=(S&&S.sigma||0)*1e4; tA+=.02*(.6+sig);tB+=.013*(.6+sig); }
 
-  function tick(){ torus(); matrix(); }
+  const DRAW={spark:dSpark,candles:dCandles,flow:dFlow,fence:dFence,corridor:dCorridor,vol:dVol,fill:dFill,outcomes:dOutcomes,equity:dEquity,torus:dTorus};
+  let mcx,drops=[];
+  function matrix(){ const c=$("hyMatrix"); if(!mcx){mcx=c.getContext("2d");drops=new Array(Math.ceil(c.width/14)).fill(0).map(()=>Math.random()*c.height);} mcx.fillStyle="rgba(5,7,12,.1)";mcx.fillRect(0,0,c.width,c.height);mcx.fillStyle="#1a7a4e";mcx.font="12px monospace"; for(let i=0;i<drops.length;i++){mcx.fillText("01"[Math.random()*2|0],i*14,drops[i]);drops[i]=drops[i]>c.height&&Math.random()>.97?0:drops[i]+14;} }
 
-  // --- fast HUD update straight from live state S ---
-  function hud(){
-    if (!window.hyperOn) return;
-    const w = S && S.window, left = w ? Math.max(0, w.close - S.now) : null;
-    const price = S && S.price;
-    // price with up/down tint
-    const pe = $("hyPrice");
-    pe.textContent = price != null ? money(price) : "—";
-    if (lastPrice != null && price != null) pe.style.color = price > lastPrice ? "var(--hy)" : price < lastPrice ? "var(--hy3)" : "";
-    lastPrice = price;
-    $("hyTgt").textContent = w && w.strike ? "target " + money(w.strike) : "target —";
-    const d = (w && w.strike && price) ? price - w.strike : null;
-    const de = $("hyDelta"); de.textContent = d == null ? "Δ —" : "Δ " + (d >= 0 ? "+" : "−") + "$" + Math.abs(d).toFixed(0);
-    de.className = "hy-delta " + (d > 0 ? "pos" : d < 0 ? "neg" : "");
-    $("hyClock").textContent = left == null ? "--:--" : `${String(Math.floor(left/60)).padStart(2,"0")}:${String(Math.floor(left%60)).padStart(2,"0")}`;
-    $("hyWin").textContent = w ? "KXBTC15M" : "no window";
-    // bot vs kalshi (Up)
-    const up = (w && w.up) || {}, p = w && w.p_up;
-    $("hyBot").textContent = p == null ? "—" : Math.round(p * 100) + "%";
-    $("hyMkt").textContent = up.ask != null ? C2(up.ask) : "—";
-    $("hyBotBar").style.width = p == null ? "0" : (p * 100) + "%";
-    $("hyMktBar").style.width = up.ask == null ? "0" : ((1 - (p || 0)) * 100) + "%";
-    // live flow
-    const F = S && S.flow;
-    if (F && (F.up + F.down)){ const t = F.up + F.down, u = F.up / t;
-      $("hyFup").textContent = "UP " + Math.round(u*100) + "%"; $("hyFdn").textContent = Math.round((1-u)*100) + "% DOWN"; $("hyFupBar").style.width = (u*100)+"%"; }
-    else { $("hyFup").textContent = "UP —"; $("hyFdn").textContent = "DOWN —"; $("hyFupBar").style.width = "50%"; }
-    // volatility -> also drives torus spin
-    const sig = S && S.sigma;
-    $("hyVol").textContent = (sig && price) ? "±" + money(sig * Math.sqrt(900) * price) : "—";
-    spin = 0.5 + Math.min(4, (sig || 0) * 1e4 * 1.2);
-    $("hySpin").textContent = sig ? (sig*1e4).toFixed(2) + " bp/s" : "spin ∝ σ";
-    // account / pnl
-    const a = S && S.account, L = S && S.live;
-    if (a){ const real = L && L.cash_total != null ? L.cash_total + (L.portfolio || 0) : a.equity;
-      $("hyBal").textContent = money(real); $("hyAcct").textContent = (L ? "KALSHI " + S.mode.toUpperCase() : "PAPER") + (a.vault ? " · " + money(a.vault) + " locked" : ""); }
-    const P = S && S.perf;
-    if (P){ $("hyPnl").textContent = money(P.total || 0, true); $("hyPnl").className = "hy-m " + ((P.total||0) > 0 ? "pos" : (P.total||0) < 0 ? "neg" : "");
-      $("hyWins").textContent = P.windows ? P.wins + "/" + P.windows + " won (" + Math.round(P.wins/P.windows*100) + "%)" : "no settled windows"; }
-    // active setup + status
-    const s = (S && S.setups || []).find(c => ["go","confirming","pending","in"].includes(c.state));
-    lastSig = !!(s && (s.state === "go" || s.state === "confirming"));
-    const se = $("hySetup");
-    if (!S || !S.trading){ se.textContent = "◦ STOPPED — SIGNALS ONLY"; se.className = "hy-setup"; }
-    else if (!S.calibrated){ se.textContent = "⟳ CALIBRATING"; se.className = "hy-setup sig"; }
-    else if (s){ const side = (s.side||"").toUpperCase();
-      se.textContent = {go:"▶ BUYING "+side, confirming:"⟳ ARMING "+side, pending:"◉ BID RESTING "+side, in:"✔ IN A TRADE"}[s.state] + " · " + (s.name||"").toUpperCase();
-      se.className = "hy-setup sig"; }
-    else { se.textContent = "◉ HUNTING · " + (S.setups||[]).filter(c=>c.state==="watching"||c.state==="armed").length + " SETUPS LIVE"; se.className = "hy-setup"; }
-    const dot = $("hyDot"); dot.className = "hy-dot" + (L ? " live" : "");
-    $("hyStatus").textContent = "◉ " + (!S ? "BOOTING" : !S.trading ? "IDLE" : !S.calibrated ? "CALIBRATING" : lastSig ? "SIGNAL" : "LIVE");
-    buildTape();
-  }
-  window.hyperUpdate = hud;
+  function frame(){ if(!window.hyperOn)return; T++; matrix(); pushBufs(); panels().forEach(c=>{ const d=c.dataset.d; if(DRAW[d])DRAW[d](c); }); raf=requestAnimationFrame(frame); }
 
-  // --- flying tokens: real quick reads ---
-  function fly(){
-    if (!window.hyperOn) return;
-    const bits = [];
-    if (S){ if (S.price) bits.push(["BTC " + money(S.price), "var(--hy2)"]);
-      const w = S.window, up = w && w.up;
-      if (up && up.ask != null) bits.push(["UP " + C2(up.ask), "var(--hy)"]);
-      if (up && up.bid != null) bits.push(["DN " + C2(1 - up.ask), "var(--hy3)"]);
-      if (w && w.p_up != null) bits.push(["p " + Math.round(w.p_up*100) + "%", "var(--hy2)"]);
-      (S.setups||[]).forEach(c => bits.push([(c.name||"").toUpperCase(), "var(--hy)"])); }
-    if (!bits.length) bits.push(["KALBOT", "var(--hy2)"]);
-    const [txt, col] = bits[(Math.random()*bits.length)|0];
-    const el = document.createElement("span"); el.className = "hy-flytok"; el.textContent = txt;
-    el.style.color = col; el.style.textShadow = "0 0 8px " + col;
-    el.style.top = (6 + Math.random()*86) + "%"; el.style.animationDuration = (3 + Math.random()*4) + "s";
-    el.style.fontSize = (11 + Math.random()*13) + "px";
-    $("hyFly").appendChild(el); setTimeout(() => el.remove(), 8000);
+  // ---- DOM numbers from real state ----
+  function hud(){ if(!window.hyperOn)return; const w=S&&S.window,left=w?Math.max(0,w.close-S.now):null,L=S&&S.live,a=S&&S.account,P=S&&S.perf;
+    $("hdPx").textContent=S&&S.price!=null?money(S.price):"–";
+    $("hdTgt").textContent=w&&w.strike?"tgt "+money(w.strike):"–";
+    $("hdClock").textContent=left==null?"--:--":String(Math.floor(left/60)).padStart(2,"0")+":"+String(Math.floor(left%60)).padStart(2,"0");
+    if(a){const real=L&&L.cash_total!=null?L.cash_total+(L.portfolio||0):a.equity; $("hdBal").textContent=money(real); $("hdAcct").textContent=(L?"KALSHI "+S.mode.toUpperCase():"PAPER")+(a.vault?" · "+money(a.vault)+" locked":"");}
+    if(P){const pe=$("hdPnl");pe.textContent=money(P.total||0,true);pe.style.color=(P.total||0)>0?"var(--hy)":(P.total||0)<0?"var(--hy3)":"#cffff0";
+      $("hdWin").textContent=P.windows?Math.round(P.wins/P.windows*100)+"%":"–";}
+    $("hdSig").textContent=S&&S.sigma?(S.sigma*1e4).toFixed(2):"–";
+    const p=w&&w.p_up; $("hdBot").textContent=p==null?"–":Math.round(p*100)+"%";
+    // quote board
+    const up=(w&&w.up)||{}; const dn={bid:up.ask!=null?1-up.ask:null,ask:up.bid!=null?1-up.bid:null};
+    $("hdBoard").innerHTML=`<div class="row"><span>UP</span><span><b class="pos">${F2(up.bid)}</b> / ${F2(up.ask)}</span></div>
+      <div class="row"><span>DOWN</span><span><b class="neg">${F2(dn.bid)}</b> / ${F2(dn.ask)}</span></div>
+      <div class="row"><span>BOT p↑</span><span><b>${p==null?"–":Math.round(p*100)+"%"}</b></span></div>
+      <div class="row"><span>EDGE</span><span><b>${(p!=null&&up.ask!=null)?((p-up.ask)*100>=0?"+":"")+((p-up.ask)*100).toFixed(0)+"¢":"–"}</b></span></div>`;
+    // setups
+    const sig=(S&&S.setups||[]); $("hdSet").innerHTML=sig.length?sig.map(c=>{const st=c.state;const cl=st==="go"||st==="confirming"?"sig":st==="in"?"in":["watching","armed","pending"].includes(st)?"on":"";return `<div class="s"><span class="d ${cl}"></span>${esc((c.name||"").toUpperCase())}<span style="margin-left:auto;opacity:.6">${esc((st||"").toUpperCase())}</span></div>`;}).join(""):'<div class="hd-k">no setups live</div>';
+    const dot=$("hdDot");dot.className="hd-dot"+(L?" live":"");
+    const live=sig.find(c=>["go","confirming"].includes(c.state));
+    $("hdStatus").textContent="◉ "+(!S?"BOOTING":!S.trading?"IDLE":!S.calibrated?"CALIBRATING":live?(live.state==="go"?"BUYING":"ARMING"):"LIVE");
+    // tape
+    const h=(S&&S.btc_hist||[]).slice(-26); let items=h.map(x=>`<span>BTC <b>${money(x[1])}</b></span>`).join("");
+    if(P&&P.windows)items+=`<span>SETTLED <b>${P.windows}</b></span><span>WON <b>${Math.round(P.wins/P.windows*100)}%</b></span>`;
+    if(!items)items="<span>WAITING FOR MARKET DATA…</span>"; const tp=$("hdTape"); if(tp.dataset.k!==String(items.length)){tp.dataset.k=String(items.length);tp.innerHTML=items+items;}
   }
+  window.hyperUpdate=hud;
 
-  // --- bottom tape: recent real price samples ---
-  function buildTape(){
-    const h = (S && S.btc_hist || []).slice(-30);
-    let items = h.map(p => `<span>BTC <b>${money(p[1])}</b></span>`).join("");
-    if (S && S.perf && S.perf.windows) items += `<span>SETTLED <b>${S.perf.windows}</b></span><span>WON <b>${Math.round(S.perf.wins/S.perf.windows*100)}%</b></span>`;
-    if (S && S.window && S.window.p_up != null) items += `<span>BOT UP <b>${Math.round(S.window.p_up*100)}%</b></span>`;
-    if (!items) items = "<span>WAITING FOR MARKET DATA…</span>";
-    const t = $("hyTape"); if (t.dataset.k !== items.length + "") { t.dataset.k = items.length + ""; t.innerHTML = items + items; }
-  }
-
-  function start(){ torusInit(); matrixInit();
-    const loop = () => { if (!window.hyperOn) return; tick(); raf = requestAnimationFrame(loop); };
-    raf = requestAnimationFrame(loop);
-    timers = [setInterval(hud, 250), setInterval(fly, 260)];
-    hud();
-  }
-  function stop(){ cancelAnimationFrame(raf); timers.forEach(clearInterval); timers = []; }
-  function setUi(v){
-    window.hyperOn = v;
-    $("hyperUi").hidden = !v; $("hyperUi").setAttribute("aria-hidden", String(!v));
-    document.querySelector("main.grid").style.display = v ? "none" : "";
-    if (v) start(); else stop();
-  }
-  $("switchUi").onclick = () => setUi(true);
-  $("hyExit").onclick = () => setUi(false);
-  addEventListener("resize", () => { if (window.hyperOn){ torusInit(); matrixInit(); } });
-  document.addEventListener("keydown", e => { if (e.key === "Escape" && window.hyperOn) setUi(false); });
+  function start(){ sizeAll(); const loop=()=>frame(); raf=requestAnimationFrame(loop); timers=[setInterval(hud,250)]; hud(); }
+  function stop(){ cancelAnimationFrame(raf); timers.forEach(clearInterval); timers=[]; }
+  function setUi(v){ window.hyperOn=v; $("hyperUi").hidden=!v; $("hyperUi").setAttribute("aria-hidden",String(!v)); document.querySelector("main.grid").style.display=v?"none":""; if(v){mcx=null;start();} else stop(); }
+  $("switchUi").onclick=()=>setUi(true);
+  $("hyExit").onclick=()=>setUi(false);
+  addEventListener("resize",()=>{ if(window.hyperOn){mcx=null;sizeAll();} });
+  document.addEventListener("keydown",e=>{ if(e.key==="Escape"&&window.hyperOn)setUi(false); });
 })();
 
 // sharing: a double, plain-language opt-in before any data leaves this computer
