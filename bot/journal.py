@@ -362,12 +362,18 @@ class Journal:
                                      mechanism=MECHANISM.get(name, ""))
                   for name, trades in by.items()]
         if hourly_rows:                                    # hourly: one strategy per settled row
+            def _num(v):                                    # CSV-loaded rows carry strings
+                try:
+                    return float(v)
+                except (TypeError, ValueError):
+                    return None
             trades = []
             for r in hourly_rows:
-                c = max(r.get("up", 0), r.get("down", 0)) or 1
-                t = r.get("time")
+                up, dn, cost, pnl = _num(r.get("up")) or 0, _num(r.get("down")) or 0, _num(r.get("cost")) or 0, _num(r.get("pnl")) or 0
+                c = max(up, dn) or 1
+                t = _num(r.get("time"))
                 lt = time.localtime(t) if t else None
-                trades.append({"time": t, "price": (r.get("cost", 0) / c) if c else None, "pnl": r.get("pnl", 0),
+                trades.append({"time": t, "price": (cost / c) if c else None, "pnl": pnl,
                                "contracts": c, "vol_bp": None, "mo30": None,
                                "hour": lt.tm_hour if lt else None, "weekday": lt.tm_wday if lt else None})
             trades = [t for t in trades if t["price"] is not None]
