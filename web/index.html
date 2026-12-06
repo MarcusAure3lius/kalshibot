@@ -65,9 +65,9 @@ body.has-live .btn.kill{display:inline-block}
 .ph .r{margin-left:auto;font-weight:500;letter-spacing:.04em;color:var(--faint)}
 .pb{padding:10px 12px;flex:1;min-height:0;position:relative}
 .c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
-.c-radar{grid-column:1/6} .c-btc{grid-column:6/13} .c-setups{grid-column:1/13}
-.c-alt{grid-column:span 4} .c-alt .pb{min-height:190px} .c-alt .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)}
-.c-alt .ph .r b{font-weight:700} .c-btc .pb{min-height:200px} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
+.c-radar{grid-column:1/6} .c-btcwrap{grid-column:6/13;display:grid;grid-template-rows:1fr 1fr;gap:6px;min-height:0} .c-btcwrap>.p,.altrow{min-height:0;overflow:hidden} .altrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px} .c-setups{grid-column:1/13}
+.c-alt .pb{min-height:0} .c-alt .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)}
+.c-alt .ph .r b{font-weight:700} .c-alt .ph .r{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px} .c-btc .pb{min-height:0} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
 .c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
 .c-more{grid-column:1/13}
 canvas{display:block;width:100%}
@@ -488,11 +488,11 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
 @media (max-width:1200px){
   .c-acct{grid-column:1/7} .c-profit{grid-column:7/13} .c-bet{grid-column:1/7} .c-signal{grid-column:7/13}
-  .c-radar{grid-column:1/13;grid-row:auto} .c-btc,.c-setups{grid-column:1/13}
+  .c-radar{grid-column:1/13;grid-row:auto} .c-btcwrap{grid-column:1/13;min-height:520px} .c-setups{grid-column:1/13}
   .c-tape{grid-column:1/7} .c-blot{grid-column:7/13} .c-perf{grid-column:1/13}
 }
 @media (max-width:760px){
-  .c-alt{grid-column:1/13}
+  .altrow{grid-template-columns:1fr}
   .grid>.p{grid-column:1/-1!important}
   .setups,.more,.prof{grid-template-columns:1fr}
   header.bar{flex-wrap:wrap}
@@ -665,20 +665,14 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
     </div>
   </section>
 
+  <div class="c-btcwrap">
   <section class="p c-btc">
     <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>BTC
       <span class="r periods" role="group" aria-label="Chart range" id="rangeBtns">
         <button data-r="win" aria-pressed="true">THIS WINDOW</button><button data-r="3600" aria-pressed="false">1H</button><button data-r="14400" aria-pressed="false">4H</button></span></div>
     <div class="pb"><canvas id="priceChart"></canvas></div>
   </section>
-
-  <section class="p c-setups">
-    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>WHAT THE BOT IS CHECKING<span class="r" id="rulesTxt">–</span></div>
-    <div class="ruleblock" id="ruleBlock" hidden></div>
-    <div class="picks" id="picks"></div>
-    <div class="pb setups" id="setups"></div>
-  </section>
-
+    <div class="altrow">
   <section class="p c-alt">
     <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>ETH<span class="r num" id="altTxtETH">–</span></div>
     <div class="pb"><canvas id="altETH" aria-label="ETH price this 15-minute window against Kalshi's target"></canvas></div>
@@ -690,6 +684,15 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
   <section class="p c-alt">
     <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>XRP<span class="r num" id="altTxtXRP">–</span></div>
     <div class="pb"><canvas id="altXRP" aria-label="XRP price this 15-minute window against Kalshi's target"></canvas></div>
+  </section>
+    </div>
+  </div>
+
+  <section class="p c-setups">
+    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>WHAT THE BOT IS CHECKING<span class="r" id="rulesTxt">–</span></div>
+    <div class="ruleblock" id="ruleBlock" hidden></div>
+    <div class="picks" id="picks"></div>
+    <div class="pb setups" id="setups"></div>
   </section>
 
   <section class="p c-tape">
