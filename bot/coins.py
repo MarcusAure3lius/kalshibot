@@ -222,6 +222,7 @@ class CoinFav:
         if not ms:
             return
         left = close - now
+        self._ms = ms
         if live is not None and self.real:
             await self._manage_real(live, ms, now, can_place)
         elif live is None and self.pending:

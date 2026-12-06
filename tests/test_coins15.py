@@ -142,3 +142,81 @@ def test_hourly_coins_switch_to_real_and_off_once():
     finally:
         config.SETTINGS_FILE, config.MIGRATION_FILE = old[0], old[1]
         config.apply(old[2])
+
+
+class StopLive(FakeLive):
+    async def buy_taker(self, mk, order, book):
+        p = self.pos(mk)
+        p.shares[order.side] += order.shares
+        p.cost[order.side] += order.shares * book.best_ask
+        self.took = getattr(self, "took", []) + [(order.side, order.shares, book.best_ask, order.limit)]
+        return order.shares
+
+
+def _held_real(b, live, k):
+    asyncio.run(b.step(k, FeeSchedule(), _T(150)))
+    live.book_fill(b.real["oid"])                                    # bought 1 Yes at 96c
+    asyncio.run(b.step(k, FeeSchedule(), _T(145)))
+    assert b.real_hold
+
+
+def test_stop_loss_default_is_18_cents():
+    assert config.DEFAULTS["C15_STOP_LOSS"] == 0.18
+
+
+def test_real_stop_loss_sells_when_it_falls_18c_under_entry():
+    b, ev = _eth()
+    live = StopLive()
+    b.bot = types.SimpleNamespace(ex=live, trading=True)
+    with cfg(**dict(BASE, C15_STOP_LOSS=0.18)):
+        k = FakeKalshi([mk(0.96, 0.97)])
+        _held_real(b, live, k)
+        k.markets = [mk(0.80, 0.81)]                                 # 16c down: still holding
+        asyncio.run(b.step(k, FeeSchedule(), _T(120)))
+        assert not getattr(live, "took", [])
+        k.markets = [mk(0.78, 0.79)]                                 # 18c down: out
+        asyncio.run(b.step(k, FeeSchedule(), _T(110)))
+        assert live.took == [("down", 1.0, 0.22, 0.27)]               # buys the other side at the ask
+        asyncio.run(b.step(k, FeeSchedule(), _T(105)))
+        assert len(live.took) == 1                                   # position is closed: no repeat
+        assert any(e[0] == "exit" and "stop loss" in e[1] for e in ev)
+
+
+def test_stop_loss_fills_at_next_price_when_the_market_gaps_past_it():
+    b, ev = _eth()
+    live = StopLive()
+    b.bot = types.SimpleNamespace(ex=live, trading=True)
+    with cfg(**dict(BASE, C15_STOP_LOSS=0.18)):
+        k = FakeKalshi([mk(0.96, 0.97)])
+        _held_real(b, live, k)
+        k.markets = [mk(0.40, 0.45)]                                 # jumped straight past the stop
+        asyncio.run(b.step(k, FeeSchedule(), _T(110)))
+        assert live.took and live.took[0][0] == "down" and live.took[0][2] == 0.6
+
+
+def test_stop_loss_off_when_zero():
+    b, ev = _eth()
+    live = StopLive()
+    b.bot = types.SimpleNamespace(ex=live, trading=True)
+    with cfg(**dict(BASE, C15_STOP_LOSS=0)):
+        k = FakeKalshi([mk(0.96, 0.97)])
+        _held_real(b, live, k)
+        k.markets = [mk(0.30, 0.35)]
+        asyncio.run(b.step(k, FeeSchedule(), _T(110)))
+        assert not getattr(live, "took", [])
+
+
+def test_paper_stop_loss_closes_the_position():
+    from bot.kalshi import parse_market
+    b, ev = _eth()
+    with cfg(**dict(BASE, C15_STOP_LOSS=0.18)):
+        k = FakeKalshi([mk(0.96, 0.97)])
+        m = parse_market(k.markets[0], FeeSchedule())
+        b.markets[m.ticker], b.closes[m.ticker] = m, m.close
+        b.ex._record_fill(m, "up", 1, 0.96, "eth15", taker=False)      # bought 1 Yes at 96c
+        b.entered.add(EV)                                              # one trade per window
+        asyncio.run(b.step(k, FeeSchedule(), _T(130)))
+        assert b.ex.pos(m).shares["down"] == 0                         # still fine
+        k.markets = [mk(0.70, 0.72)]
+        asyncio.run(b.step(k, FeeSchedule(), _T(120)))
+        assert b.ex.pos(m).shares["down"] == 1                         # stopped out with the other side

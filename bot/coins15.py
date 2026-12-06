@@ -12,15 +12,19 @@ Why these numbers (research/coin15_edge.py, 3,000 windows per coin, Nov 4 to Dec
   XRP +1.0) and roughly break-even on the older two thirds. Small, and one month of data.
 - Buying the ask (paying the fee) lost on every band, so this setup only bids.
 - The 99¢ take-profit is off here: closing at 99¢ gives back the 1¢ that is the whole edge.
+- Stop loss (C15_STOP_LOSS, 18¢ by default): if the favorite falls 18¢ under the entry price, the bot closes
+  by buying the other side at the next price available (up to 5¢ past the ask), retried every check.
+  Not backtested: set it to 0 to turn it off.
 
 Real money by default (each coin's 'paper money' switch is off), but every coin starts turned OFF.
 It only places real orders while the bot is Started in live/demo mode; in paper mode it paper-trades.
 """
 import time
+import types
 
 import config
 from bot.coins import CoinFav
-from bot.hourly import side_prices, _ts
+from bot.hourly import side_prices, _ts, _side_ask
 
 COINS15 = [("ETH", "KXETH15M"), ("SOL", "KXSOL15M"), ("XRP", "KXXRP15M")]
 
@@ -90,12 +94,61 @@ class Coin15Fav(CoinFav):
     def _poll_s(self):
         return config.C15_POLL_S
 
-    # ---- no 99¢ take-profit: closing at 99¢ gives back the edge ----
+    # ---- no 99¢ take-profit (closing at 99¢ gives back the edge), but a stop loss ----
+    def _stop_hit(self, m, side, pos):
+        """The other side's ask when the held side has fallen C15_STOP_LOSS or more under what was paid."""
+        stop = config.C15_STOP_LOSS
+        if stop <= 0 or not m or pos.shares[side] < 1e-9:
+            return None
+        oa = _side_ask(m, "down" if side == "up" else "up")      # what closing costs: the other side's ask
+        if oa is None:
+            return None
+        entry = pos.cost[side] / pos.shares[side]
+        # holding is worth about 1 - oa; stop once that is `stop` or more under the entry price
+        return oa if (1 - oa) <= entry - stop + 1e-9 else None
+
+    async def _stop_out(self, ex, mk, side, n, oa, now, real):
+        """Close by buying the other side at whatever is available (up to 5¢ past the ask): a taker buy that
+        pairs the contract with its opposite and locks in the loss. A miss is retried on the next check."""
+        from bot.strategies import TakerOrder
+        other = "down" if side == "up" else "up"
+        limit = min(0.99, round(oa + 0.05, 2))
+        book = types.SimpleNamespace(best_ask=oa, asks={oa: 1e9}, ask_levels=lambda: [(oa, 1e9)])
+        ex.fill_reason = f"{int(round(config.C15_STOP_LOSS * 100))}¢ stop loss"
+        got = await ex.buy_taker(mk, TakerOrder(f"exit-stop-loss:{self.mode_tag}", other, float(n), limit, oa, 0.0,
+                                                "stop loss"), book)
+        if got:
+            self.event("exit", f"stop loss: sold {got:g} {'Yes' if side == 'up' else 'No'} on {mk.ticker} "
+                               f"(closed with the other side at {oa * 100:.0f}¢)", real=real)
+        return got
+
     async def _manage_tp_paper(self, ex, ms, now):
-        return
+        for tk, pos in list(ex.positions.items()):
+            up, dn = pos.shares["up"], pos.shares["down"]
+            side = "up" if up - dn > 1e-9 else "down" if dn - up > 1e-9 else None
+            mk = self.markets.get(tk)
+            if side is None or not mk or mk.close - now < 1:
+                continue
+            m = next((x for x in ms if x["ticker"] == tk), None)
+            oa = self._stop_hit(m, side, pos)
+            if oa is not None:
+                await self._stop_out(ex, mk, side, int(abs(up - dn) + 1e-9), oa, now, False)
+                self._save()
 
     async def _manage_tp_real(self, live, now):
-        return
+        ms = getattr(self, "_ms", [])
+        for tk, (mk, side, event) in list(self.real_hold.items()):
+            if now >= getattr(mk, "close", 0) - 1:
+                continue
+            other = "down" if side == "up" else "up"
+            pos = live.pos(mk)
+            open_n = int(pos.shares[side] - pos.shares[other] + 1e-9)
+            if open_n < 1:
+                continue
+            m = next((x for x in ms if x["ticker"] == tk), None)
+            oa = self._stop_hit(m, side, pos)
+            if oa is not None:
+                await self._stop_out(live, mk, side, open_n, oa, now, True)
 
     # ---- the window's market ----
     async def _current_event(self, client, now):
