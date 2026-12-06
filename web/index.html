@@ -137,6 +137,7 @@ canvas{display:block;width:100%}
 .setup[data-state=in] .st{color:var(--cyan);border-color:var(--cyan)}
 .setup[data-state=blocked] .st{color:var(--down);border-color:var(--down)}
 .setup[data-state=off],.setup[data-state=closed]{opacity:.6}
+.setup.picked{opacity:1}                                   /* picked = on: always full-bright green, even when idle */
 /* crowd flow */
 .flow{flex:0 0 auto;border-bottom:1px solid var(--line2)}
 .flow .fk{font-size:11px;color:var(--muted);letter-spacing:.06em;margin-bottom:6px}
