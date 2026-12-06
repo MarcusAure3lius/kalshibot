@@ -68,10 +68,7 @@ body.has-live .btn.kill{display:inline-block}
 .pb{padding:10px 12px;flex:1;min-height:0;position:relative}
 .c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
 .c-radar{grid-column:1/6} .c-btc{grid-column:6/13} .c-setups{grid-column:1/13}
-.c-btc .pb{min-height:270px} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-hourly{grid-column:1/13} .c-coins{grid-column:1/13}
-.hr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
-.hr-stat{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12px;color:var(--muted)} .hr-stat b{color:var(--text)}
-.hr-rows{font-size:12px;margin:0;padding:0;list-style:none} .hr-rows li{display:flex;justify-content:space-between;padding:2px 0;border-bottom:1px solid var(--line)}
+.c-btc .pb{min-height:270px} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
 .c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
 .c-more{grid-column:1/13}
 canvas{display:block;width:100%}
@@ -492,7 +489,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 
 @media (max-width:1200px){
   .c-acct{grid-column:1/7} .c-profit{grid-column:7/13} .c-bet{grid-column:1/7} .c-signal{grid-column:7/13}
-  .c-radar{grid-column:1/13;grid-row:auto} .c-btc,.c-setups{grid-column:1/13} .hr-grid{grid-template-columns:1fr}
+  .c-radar{grid-column:1/13;grid-row:auto} .c-btc,.c-setups{grid-column:1/13}
   .c-tape{grid-column:1/7} .c-blot{grid-column:7/13} .c-perf{grid-column:1/13}
 }
 @media (max-width:760px){
@@ -681,11 +678,6 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
     <div class="ruleblock" id="ruleBlock" hidden></div>
     <div class="picks" id="picks"></div>
     <div class="pb setups" id="setups"></div>
-  </section>
-
-  <section class="p c-hourly" id="hourlyPanel">
-    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>HOURLY FAVORITE · PAPER MONEY<span class="r" id="hrTxt">–</span></div>
-    <div class="pb hr-grid" id="hourly"></div>
   </section>
 
   <section class="p c-tape">
@@ -894,8 +886,8 @@ async function loadSettings(){ settings = await fetch("/api/settings").then(r =>
 /* ---------- pick which setups trade (green glow = picked) ---------- */
 const PICKS = [["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late favorite", "ENABLE_LATE_FAV"],
                ["midfav", "Mid favorite", "ENABLE_MIDFAV"], ["forced", "Backup favorite", "ENABLE_FORCED"],
-               ["hourly", "Hourly favorite", "ENABLE_HOURLY"],
-               ["eth", "ETH", "ENABLE_ETH"], ["sol", "SOL", "ENABLE_SOL"], ["xrp", "XRP", "ENABLE_XRP"]];
+               ["eth", "ETH", "ENABLE_ETH"], ["sol", "SOL", "ENABLE_SOL"], ["xrp", "XRP", "ENABLE_XRP"],
+               ["eth15", "ETH 15m", "ENABLE_ETH15"], ["sol15", "SOL 15m", "ENABLE_SOL15"], ["xrp15", "XRP 15m", "ENABLE_XRP15"]];
 const isPicked = key => { const p = PICKS.find(x => x[0] === key); return !!(p && settings && settings.values[p[2]]); };
 function renderPicks(){
   if (!settings) return;
@@ -1378,7 +1370,7 @@ function render(){
   signed($("hDelta"), d); $("hDelta").classList.add("v");
   $("hClock").text = clockTxt; $("hClock").className = "v" + (left != null && left <= 60 ? " amb" : "");
 
-  renderAccount(a, L); renderProfit(); renderBet(); renderSignal(); renderSetups(); renderHourly();
+  renderAccount(a, L); renderProfit(); renderBet(); renderSignal(); renderSetups();
   renderFooter(w);
   const top = S.settled && S.settled[0];
   if (top && lastSettled !== null && top.time !== lastSettled) {
@@ -1480,24 +1472,6 @@ function renderSignal(){
   lastSig = key;
 }
 
-function renderHourly(){
-  const H = S.hourly;
-  if (!H) return;
-  $("hourlyPanel").style.display = H.enabled ? "" : "none";
-  if (!H.enabled) return;
-  const left = H.left != null ? `${Math.floor(H.left / 60)}:${String(H.left % 60).padStart(2, "0")} left` : "";
-  $("hrTxt").text = [H.paper === false ? "REAL MONEY" : "PAPER", H.status.toUpperCase(), left].filter(Boolean).join(" · ");
-  const wr = H.trades ? Math.round(H.wins / H.trades * 100) : null;
-  const stats = `<div><div class="big num">${money(H.balance + H.vault)}</div>
-      <div class="hr-stat"><span>trades <b>${H.trades}</b></span><span>won <b>${wr == null ? "–" : wr + "%"}</b></span>
-      <span>avg price <b>${H.avg_price == null ? "–" : Math.round(H.avg_price * 100) + "¢"}</b></span>
-      <span>profit <b class="${H.pnl >= 0 ? "pos" : "neg"}">${H.pnl >= 0 ? "+" : "−"}${money(Math.abs(H.pnl))}</b></span>
-      <span>open <b>${H.open}</b></span>${H.paper === false ? '<span>mode <b class="neg">REAL</b></span>' : `<span>started <b>${money(H.start)}</b></span>`}</div>
-      <div class="mut" style="margin-top:6px;font-size:11px">It's working if "won" stays above "avg price" over a few hundred trades.</div></div>`;
-  const rows = (H.recent || []).map(r => `<li><span>${esc(String(r.ticker).replace("KXBTCD-", ""))}</span><span class="${r.pnl >= 0 ? "pos" : "neg"}">${r.pnl >= 0 ? "+" : "−"}${money(Math.abs(r.pnl))}</span></li>`).join("");
-  $("hourly").html = stats + `<div><div class="mut" style="font-size:11px;margin-bottom:4px">RECENT HOURS</div><ul class="hr-rows">${rows || '<li><span class="mut">none settled yet</span></li>'}</ul></div>`;
-}
-
 // ETH/SOL/XRP card controls live inside the setups grid now (enable is the pick row above).
 let coinDialActive = false;                              // true while a dial is being dragged: pause setup re-renders
 $("setups").addEventListener("pointerdown", e => { if (e.target.closest(".coinDial")) coinDialActive = true; });
@@ -1510,6 +1484,7 @@ $("setups").addEventListener("click", async e => {
   if (!r.ok) return toast("Couldn't change it", r.error || "", "bad");
   if (settings) settings.values = r.values;
   const c = (S.coins || []).find(x => x.coin === coin); if (c) c.paper = v === "paper";
+  const c15 = (S.coins15 || []).find(x => x.key === coin.toLowerCase()); if (c15) c15.real_setting = v === "real";
   renderSetups(); buildSettings && buildSettings();
 });
 $("setups").addEventListener("input", e => {
@@ -1540,19 +1515,6 @@ function renderSetups(){
       <div class="why">${esc(x.detail)}</div>
       <ul>${x.checks.map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
     </div>`).join("");
-  const H = S.hourly;                                 // the hourly bot shown as a card alongside the others (paper money)
-  if (H) {
-    const picked = isPicked("hourly");
-    const st = !picked ? "off" : H.status === "bid resting" ? "pending" : H.pick ? "watching" : "closed";
-    const tag = H.pick ? ` <span class="${H.pick.side === "up" ? "pos" : "neg"}">${H.pick.side === "up" ? "YES" : "NO"} ${Math.round(H.pick.ask * 100)}¢</span>` : "";
-    const cash = H.paper === false ? "real money" : "paper money";
-    const why = !picked ? "turned off in Settings" : H.hour ? `ladder ${H.hour} · ${cash}` : `waiting for an hourly ladder · ${cash}`;
-    html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
-      <h5>Hourly favorite${tag}<span class="st">${label[st]}</span></h5>
-      <div class="why">${esc(why)}</div>
-      <ul>${(H.checks || []).map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
-    </div>`;
-  }
   for (const c of (S.coins || [])) {                 // ETH / SOL / XRP as cards alongside the others
     const picked = isPicked(c.coin.toLowerCase());
     const real = c.paper === false;
@@ -1568,6 +1530,23 @@ function renderSetups(){
         <span class="coin-money"><button data-f="money" data-v="paper" class="${!real ? "sel" : ""}">PAPER</button><button data-f="money" data-v="real" class="${real ? "sel" : ""}">REAL</button></span>
         <label class="coin-dialm">enter near <b id="dialv-${c.coin}">${c.entry_cents}¢</b>
           <input type="range" min="55" max="98" value="${c.entry_cents}" class="coinDial" data-coin="${c.coin}" aria-label="${esc(c.coin)} entry price"></label>
+      </div>
+    </div>`;
+  }
+  for (const c of (S.coins15 || [])) {               // ETH / SOL / XRP 15-minute late favorite
+    const key = c.key, base = key.replace("15", "").toUpperCase();
+    const picked = isPicked(key), real = !!c.real_setting, live = c.paper === false;
+    const st = !picked ? "off" : c.status === "bid resting" ? "pending" : c.status === "bought this window" ? "in" : c.pick ? "watching" : "closed";
+    const tag = c.pick ? ` <span class="${c.pick.side === "up" ? "pos" : "neg"}">${c.pick.side.toUpperCase()} ${Math.round(c.pick.ask * 100)}¢</span>` : "";
+    const band = c.band ? `${Math.round(c.band[0] * 100)}-${Math.round(c.band[1] * 100)}¢` : "";
+    const why = !picked ? "turned off" : `${c.status} · ${live ? "real money" : real ? "real money once Started in live" : "paper money"}${c.trades ? ` · ${c.trades} trades, ${c.pnl >= 0 ? "+" : "−"}${money(Math.abs(c.pnl))}` : ""}`;
+    html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
+      <h5>${esc(base)} 15m favorite${tag}<span class="st">${label[st]}</span></h5>
+      <div class="why">${esc(why)}</div>
+      <ul>${(c.checks || []).map(k => `<li class="${k.ok ? "ok" : "no"}"><i>${k.ok ? "✓" : "·"}</i>${esc(k.label)}<span>${esc(k.val)}</span></li>`).join("")}</ul>
+      <div class="coin-ctl" data-coin="${base}15">
+        <span class="coin-money"><button data-f="money" data-v="paper" class="${!real ? "sel" : ""}">PAPER</button><button data-f="money" data-v="real" class="${real ? "sel" : ""}">REAL</button></span>
+        <span class="mut">bids favorites at ${band}</span>
       </div>
     </div>`;
   }

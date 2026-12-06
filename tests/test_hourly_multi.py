@@ -5,7 +5,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import config                                                    # noqa: E402
 from test_discipline import cfg                                  # noqa: E402
-from test_hourly import FakeKalshi, mk, CLOSE, ISO               # noqa: E402
+from hourly_fixtures import FakeKalshi, mk, CLOSE, ISO               # noqa: E402
 from bot.fees import FeeSchedule                                 # noqa: E402
 from bot import hourly_multi as hm                               # noqa: E402
 

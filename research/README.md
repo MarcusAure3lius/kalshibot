@@ -134,3 +134,21 @@ Dollar reality: the robust maker edge is ~+2c/contract/hour = ~$0.02/contract/ho
 contract/day, and resting bids don't always fill so realized is lower. Real but tiny, from 7.8
 days of one (falling) regime. Keep it on PAPER with the optimized params until it proves out
 over more hours and regimes before any real money.
+
+## 15-minute ETH / SOL / XRP: favorites in the last few minutes (Dec 5, 2026)
+
+10. `python coin15_download.py 3000`, then `python coin15_edge.py`. Kalshi's 1-minute candles for the last 3,000
+    windows of KXETH15M, KXSOL15M and KXXRP15M (Nov 4 to Dec 6, 2026). One entry per window, held to the end,
+    per contract. "Maker" = a bid 1¢ over the best bid, no fee, filled only if the ask trades down to it in the
+    next minute. "Taker" = buy the ask plus the fee. Ranked on the older 2/3, checked on the newest 1/3.
+
+- **~90¢ favorites in the last 2-5 minutes lost money on all three coins**, both ways: about -0.5¢ to -4¢ a
+  contract (85-95¢ band, all windows: ETH -0.7, SOL -1.8, XRP -1.5 taker; 0.0 / -1.4 / -1.3 maker). The later
+  the entry, the worse (from 2 min left: -2.5¢ to -4.3¢). Kalshi prices these about right, a touch high.
+- **Best on all three coins: 95-99¢ favorites, 3 to 2 minutes left, resting bid.** Older 2/3 vs newest 1/3:
+  ETH -0.1 / +1.2¢, SOL +0.3 / +1.3¢, XRP +0.3 / +1.0¢ (±0.6). Starting at 4-5 min left was about the same.
+- Buying the ask lost on every band, so the setup only bids. A 99¢ take-profit would give back the 1¢ edge, so
+  it's off for these.
+- Whether the price rose or fell into the band over the last minute made no reliable difference.
+- Small edge, one month of one market regime. In the bot as the **15-min coins** setups (`bot/coins15.py`):
+  off to start, real money (not paper) when turned on and the bot is Started in live.

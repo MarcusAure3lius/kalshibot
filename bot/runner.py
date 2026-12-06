@@ -20,9 +20,9 @@ from bot.kalshi import KalshiClient, friendly, is_ours
 from bot.model import PriceSampler
 from bot.recorder import Recorder
 from bot.risk import RiskManager
-from bot.hourly import HourlyPaper
 from bot.hourly_multi import HourlyMulti
 from bot.coins import Coins
+from bot.coins15 import Coins15
 from bot import report
 
 
@@ -59,12 +59,10 @@ class Bot:
         self.official_checks = collections.deque(maxlen=20)   # (ticker, official, ours)
         self.since = int(time.time())                  # account stats count from here
         self.ex.on_fill = self.engine._on_fill
-        self.hourly = HourlyPaper(self.event)             # hourly ladder
-        self.hourly.sampler = self.sampler                # BTC spot + volatility for its fair-value model
-        self.hourly.bot = self                            # lets it trade real money through the live exchange when HOURLY_PAPER is off
         self.hourly_multi = HourlyMulti(self.event)       # hourly ladder multi-buy DRAFT, paper money only, off by default
         self.coins = Coins(self.event)                    # ETH / SOL / XRP hourly favorite, each toggled on its own
-        for _cb in self.coins.bots:                       # lets them trade real money through the live exchange
+        self.coins15 = Coins15(self.event)                # ETH / SOL / XRP 15-minute late favorite, off to start
+        for _cb in self.coins.bots + self.coins15.bots:   # lets them trade real money through the live exchange
             _cb.bot = self
         self._saved = None
         config.ensure_history()
@@ -213,9 +211,9 @@ class Bot:
         asyncio.create_task(self._settle_restored())
         await asyncio.gather(self.feed.run(), self._sample_loop(), self._market_loop(),
                              self._book_loop(), self._trades_loop(), self._trade_loop(),
-                             self.hourly.run(self.data, self.fees),
                              self.hourly_multi.run(self.data, self.fees),
-                             self.coins.run(self.data, self.fees))
+                             self.coins.run(self.data, self.fees),
+                             self.coins15.run(self.data, self.fees))
 
     async def start(self):
         if self.trading:
@@ -537,16 +535,6 @@ class Bot:
                 return False, "waiting for the start of the next window"
         return True, ""
 
-    def _hourly_rows(self):
-        """The hourly setup's own settled rows (real ones filtered out of the shared live log)."""
-        try:
-            ex = self.hourly._real_ex()
-            if ex is not None:
-                return [r for r in ex.settled if "hourly" in (r.get("strategies") or "")]
-            return list(self.hourly.ex.settled)
-        except Exception:
-            return []
-
     def _equity_now(self):
         marks = 0.0
         for p in self.ex.positions.values():
@@ -612,9 +600,9 @@ class Bot:
             "rules": rules,
             "entry_note": self.engine.entry_note if self.trading else "press Start to trade",
             "setups": self.engine.setups,
-            "hourly": self.hourly.state(),
             "hourly_multi": self.hourly_multi.state(),
             "coins": self.coins.state(),
+            "coins15": self.coins15.state(),
             "entry": self.engine.entry_report(),
             "pending": [{"strategy": k, "side": v["side"], "price": v["price"], "shares": v["shares"],
                          "filled": v["counted"], "left_s": max(0, config.ENTRY_WAIT_S - (now - v["placed"]))}
@@ -632,7 +620,7 @@ class Bot:
             out.update({
                 "btc_hist": list(self.btc_hist),
                 "perf": self.journal.stats(),
-                "reliability": self.journal.reliability(now, hourly_rows=self._hourly_rows()),
+                "reliability": self.journal.reliability(now),
                 "trades": self.journal.recent(300),
                 "periods": self.journal.periods(now, "paper" if not self.ex.live else self.ex_mode),
                 "settled": list(reversed(rows)),

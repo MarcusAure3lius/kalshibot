@@ -50,13 +50,13 @@ def pick(markets, seconds_left, target, tolerance, max_spread, start_min, end_s)
 class CoinFav:
     def __init__(self, coin, series, events=None):
         self.coin, self.series = coin, series
-        self.mode_tag = coin.lower()                      # strategy tag on real fills / settled rows
+        self.mode_tag = self._tag()                       # strategy tag on real fills / settled rows
         self._events = events or (lambda *a, **k: None)
         self.bot = None                                   # the runner sets this: for real money via bot.ex
         self.ex = PaperExchange(self._quiet)
         self.ex.mode_name = lambda: f"{self.mode_tag}-paper"
         self.ex.vault = Vault(f"{self.mode_tag}-paper")
-        self.ex.balance = config.MULTICOIN_PAPER_BALANCE
+        self.ex.balance = self._paper_balance()
         self.state_file = os.path.join(config.HISTORY_DIR, f"coin_{self.mode_tag}_paper.json")
         self.markets, self.closes, self.entered = {}, {}, set()
         self.pending = None                               # paper resting bid
@@ -79,6 +79,38 @@ class CoinFav:
 
     def target(self):
         return max(0.5, min(0.99, getattr(config, f"{self.coin}_ENTRY_CENTS", 75) / 100.0))
+
+    def _tag(self):
+        return self.coin.lower()
+
+    def _paper_balance(self):
+        return config.MULTICOIN_PAPER_BALANCE
+
+    # ---- per-setup knobs (the 15-minute coins override these; see bot/coins15.py) ----
+    def _pick(self, ms, left):
+        return pick(ms, left, self.target(), config.MULTICOIN_TOLERANCE, config.MULTICOIN_MAX_SPREAD,
+                    config.MULTICOIN_START_MIN, config.MULTICOIN_END_S)
+
+    def _min_px(self):
+        return self.target() - config.MULTICOIN_TOLERANCE
+
+    def _max_px(self):
+        return self.target() + config.MULTICOIN_TOLERANCE
+
+    def _contracts(self):
+        return max(1, int(config.MULTICOIN_CONTRACTS))
+
+    def _confirm_s(self):
+        return config.MULTICOIN_CONFIRM_S
+
+    def _wait_s(self):
+        return config.MULTICOIN_WAIT_S
+
+    def _end_s(self):
+        return config.MULTICOIN_END_S
+
+    def _poll_s(self):
+        return config.MULTICOIN_POLL_S
 
     def _real_ex(self):
         ex = getattr(self.bot, "ex", None) if self.bot is not None else None
@@ -140,7 +172,7 @@ class CoinFav:
                 if time.time() - self.last_warn > 300:
                     self.last_warn = time.time()
                     self.event("warn", f"skipped a check ({e})")
-            await asyncio.sleep(config.MULTICOIN_POLL_S)
+            await asyncio.sleep(self._poll_s())
 
     async def step(self, client, fees, now):
         real_ex = self._real_ex()
@@ -194,8 +226,7 @@ class CoinFav:
             await self._manage_real(live, ms, now, can_place)
         elif live is None and self.pending:
             await self._manage_pending(self.ex, client, ms, now)
-        p = pick(ms, left, self.target(), config.MULTICOIN_TOLERANCE, config.MULTICOIN_MAX_SPREAD,
-                 config.MULTICOIN_START_MIN, config.MULTICOIN_END_S)
+        p = self._pick(ms, left)
         self._show(event, left, p, now)
         if live is not None:
             await self._manage_tp_real(live, now)
@@ -209,7 +240,7 @@ class CoinFav:
         m, side, bid, ask = p
         key = (m["ticker"], side)
         self.since = {key: self.since.get(key, now)}
-        if now - self.since[key] < config.MULTICOIN_CONFIRM_S:
+        if now - self.since[key] < self._confirm_s():
             return
         if live is not None:
             await self._place_real(client, live, fees, m, side, now)
@@ -225,10 +256,10 @@ class CoinFav:
             return
         bid = b.best_bid or (b.best_ask - mk.tick_at(b.best_ask))
         px = bid + mk.tick_at(bid) if bid + mk.tick_at(bid) < b.best_ask - 1e-9 else bid
-        px = mk.floor_price(min(px, self.target() + config.MULTICOIN_TOLERANCE))
-        if not (self.target() - config.MULTICOIN_TOLERANCE - 0.02 <= px < b.best_ask):
+        px = mk.floor_price(min(px, self._max_px()))
+        if not (self._min_px() - 0.02 <= px < b.best_ask):
             return
-        n = max(1, int(config.MULTICOIN_CONTRACTS))
+        n = self._contracts()
         if n * px > ex.balance:
             self.view["status"] = "out of paper money"
             return
@@ -259,8 +290,8 @@ class CoinFav:
         if ex.pos(mk).shares[pe["side"]] - pe["base"] >= 1:
             self.entered.add(pe["event"])
         gone = pe["oid"] not in ex.orders
-        in_band = sp and sp[0] == pe["side"] and abs(sp[2] - self.target()) <= config.MULTICOIN_TOLERANCE + 0.02
-        if gone or not in_band or now - pe["placed"] >= config.MULTICOIN_WAIT_S or mk.close - now < config.MULTICOIN_END_S:
+        in_band = sp and sp[0] == pe["side"] and self._min_px() - 0.02 <= sp[2] <= self._max_px() + 0.02
+        if gone or not in_band or now - pe["placed"] >= self._wait_s() or mk.close - now < self._end_s():
             why = "filled" if gone else "price left the range" if not in_band else "not filled in time"
             await self._cancel_pending(ex, why)
         self._save()
@@ -364,14 +395,14 @@ class CoinFav:
             return
         bid = b.best_bid or (b.best_ask - mk.tick_at(b.best_ask))
         px = bid + mk.tick_at(bid) if bid + mk.tick_at(bid) < b.best_ask - 1e-9 else bid
-        px = mk.floor_price(min(px, self.target() + config.MULTICOIN_TOLERANCE))
-        if not (self.target() - config.MULTICOIN_TOLERANCE - 0.02 <= px < b.best_ask):
+        px = mk.floor_price(min(px, self._max_px()))
+        if not (self._min_px() - 0.02 <= px < b.best_ask):
             return
-        n = max(1, int(config.MULTICOIN_CONTRACTS))
+        n = self._contracts()
         self.markets[mk.ticker], self.closes[mk.ticker] = mk, mk.close
         base = live.pos(mk).shares[side]
         oid = await live.place_bid(mk, side, px, n, strategy=self.mode_tag, reason=f"{self.coin} favorite",
-                                   ttl=config.MULTICOIN_WAIT_S, now=now)
+                                   ttl=self._wait_s(), now=now)
         if oid is None:
             return
         self.real = {"oid": oid, "ticker": mk.ticker, "side": side, "price": px, "placed": now,
@@ -389,9 +420,9 @@ class CoinFav:
         m = next((x for x in ms if x["ticker"] == pe["ticker"]), None)
         sp = side_prices(m) if m else None
         gone = pe["oid"] not in live.orders
-        in_band = sp and sp[0] == pe["side"] and abs(sp[2] - self.target()) <= config.MULTICOIN_TOLERANCE + 0.02
-        if got >= pe["n"] or gone or not in_band or not can_place or now - pe["placed"] >= config.MULTICOIN_WAIT_S \
-                or (mk and mk.close - now < config.MULTICOIN_END_S):
+        in_band = sp and sp[0] == pe["side"] and self._min_px() - 0.02 <= sp[2] <= self._max_px() + 0.02
+        if got >= pe["n"] or gone or not in_band or not can_place or now - pe["placed"] >= self._wait_s() \
+                or (mk and mk.close - now < self._end_s()):
             why = "filled" if got >= 1 else "price left the range" if not in_band else \
                   "trading stopped" if not can_place else "not filled in time"
             await self._cancel_real(live, why)

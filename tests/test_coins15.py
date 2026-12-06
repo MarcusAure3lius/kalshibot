@@ -1,0 +1,119 @@
+"""15-minute ETH/SOL/XRP late favorite: off to start but real money (not paper) by default, picks only a
+95-99¢ favorite between 3 and 2 minutes left, bids (never takes), one trade a window, no 99¢ take-profit."""
+import asyncio, os, sys, tempfile, types
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import config                                                    # noqa: E402
+from test_discipline import cfg                                  # noqa: E402
+from test_coins import FakeLive                                  # noqa: E402
+from bot.fees import FeeSchedule                                 # noqa: E402
+from bot.kalshi import OrderBook                                 # noqa: E402
+from bot import coins15                                          # noqa: E402
+from bot.hourly import _ts                                       # noqa: E402
+
+ISO = "2030-03-17T17:45:00Z"
+OPEN_ISO = "2030-03-17T17:30:00Z"
+EV = "KXETH15M-30MAR171745"
+_T = lambda left: _ts(ISO) - left
+
+
+def mk(yb, ya):
+    return {"ticker": EV + "-45", "event_ticker": EV, "floor_strike": 3100.12, "yes_bid_dollars": f"{yb:.4f}",
+            "yes_ask_dollars": f"{ya:.4f}", "volume_fp": "5000", "status": "active", "open_time": OPEN_ISO,
+            "close_time": ISO, "price_ranges": [{"start": "0", "end": "1", "step": "0.01"}]}
+
+
+class FakeKalshi:
+    def __init__(self, markets):
+        self.markets, self.trades, self.result_, self.writes = markets, [], None, 0
+
+    async def _req(self, method, path, params=None, body=None, auth=False, write=None):
+        if method != "GET" or write:
+            self.writes += 1
+            raise AssertionError("must never write directly")
+        if path == "/markets":
+            return {"markets": self.markets}
+        raise AssertionError(path)
+
+    async def books(self, ticker):
+        m = self.markets[0]
+        yb, ya = float(m["yes_bid_dollars"]), float(m["yes_ask_dollars"])
+        return {"up": OrderBook(bids={yb: 100}, asks={ya: 100}),
+                "down": OrderBook(bids={round(1 - ya, 2): 100}, asks={round(1 - yb, 2): 100})}
+
+    async def trades_since(self, ticker, min_ts, pages=1):
+        return [t for t in self.trades if t["ticker"] == ticker]
+
+    async def result(self, ticker):
+        return (self.result_, None)
+
+
+BASE = dict(ENABLE_ETH15=True, C15_MIN_PRICE=0.95, C15_MAX_PRICE=0.99, C15_START_S=180, C15_END_S=120,
+            C15_MAX_SPREAD=0.03, C15_CONFIRM_S=0, C15_WAIT_S=20, C15_CONTRACTS=1, C15_PAPER_BALANCE=100.0)
+
+
+def _eth():
+    d = tempfile.mkdtemp()
+    config.HISTORY_DIR = d
+    config.TRADE_LOG = os.path.join(d, "trades.csv")
+    ev = []
+    b = coins15.Coin15Fav("ETH", "KXETH15M", lambda k, t, **d: ev.append((k, t)))
+    b.state_file = os.path.join(d, "eth15.json")
+    return b, ev
+
+
+def test_defaults_are_off_and_real_money():
+    for c in ("ETH", "SOL", "XRP"):
+        assert config.DEFAULTS[f"ENABLE_{c}15"] is False
+        assert config.DEFAULTS[f"{c}15_PAPER"] is False
+    assert config.DEFAULTS["C15_MIN_PRICE"] == 0.95 and config.DEFAULTS["C15_MAX_PRICE"] == 0.99
+
+
+def test_pick_only_heavy_favorite_in_the_entry_window():
+    with cfg(**BASE):
+        assert coins15.pick15([mk(0.96, 0.97)], 150, 0.95, 0.99, 0.03, 180, 120)[1] == "up"
+        assert coins15.pick15([mk(0.03, 0.04)], 150, 0.95, 0.99, 0.03, 180, 120)[1] == "down"
+        assert coins15.pick15([mk(0.89, 0.90)], 150, 0.95, 0.99, 0.03, 180, 120) is None    # ~90c: lost money
+        assert coins15.pick15([mk(0.96, 0.97)], 300, 0.95, 0.99, 0.03, 180, 120) is None    # too early
+        assert coins15.pick15([mk(0.96, 0.97)], 60, 0.95, 0.99, 0.03, 180, 120) is None     # final 2 min
+        assert coins15.pick15([mk(0.90, 0.97)], 150, 0.95, 0.99, 0.03, 180, 120) is None    # wide spread
+
+
+def test_real_mode_bids_fills_settles_and_never_takes_profit_at_99():
+    b, ev = _eth()
+    live = FakeLive()
+    b.bot = types.SimpleNamespace(ex=live, trading=True)
+    with cfg(**dict(BASE, ETH15_PAPER=False, TP_PRICE=0.99)):
+        assert b.paper() is False
+        k = FakeKalshi([mk(0.96, 0.97)])
+        asyncio.run(b.step(k, FeeSchedule(), _T(150)))
+        assert b.real is not None and len(live.orders) == 1 and k.writes == 0
+        o = live.orders[b.real["oid"]]
+        assert o["side"] == "up" and o["price"] == 0.96 and o["strategy"] == "eth15"     # bid, never the ask
+        live.book_fill(b.real["oid"])
+        asyncio.run(b.step(k, FeeSchedule(), _T(145)))
+        assert not b.real and b.real_hold and EV in b.entered
+        k.markets = [mk(0.99, 1.0)]
+        asyncio.run(b.step(k, FeeSchedule(), _T(130)))
+        assert not live.orders                                                           # no 99c take-profit, no 2nd buy
+        k.result_ = "up"
+        asyncio.run(b.step(k, FeeSchedule(), _T(-10)))
+        assert len(live.settled) == 1 and not b.real_hold
+
+
+def test_paper_bot_mode_uses_pretend_money():
+    b, ev = _eth()
+    with cfg(**BASE):
+        k = FakeKalshi([mk(0.03, 0.04)])
+        asyncio.run(b.step(k, FeeSchedule(), _T(150)))                                  # no live exchange -> paper
+        assert b.pending is not None and b.pending["side"] == "down" and k.writes == 0
+        assert b.state()["paper"] is True and b.state()["key"] == "eth15"
+
+
+def test_off_does_nothing():
+    b, ev = _eth()
+    live = FakeLive()
+    b.bot = types.SimpleNamespace(ex=live, trading=True)
+    with cfg(**dict(BASE, ENABLE_ETH15=False)):
+        asyncio.run(b.step(FakeKalshi([mk(0.96, 0.97)]), FeeSchedule(), _T(150)))
+        assert b.real is None and b.pending is None and not live.orders

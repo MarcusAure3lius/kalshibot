@@ -81,29 +81,27 @@ Locked money is never traded: every limit and every trade size is worked out fro
 The Account panel shows how much is saved, and `trades.csv` has a `locked` and `vault` column
 for every window.
 
-## Hourly favorite (paper money only)
+## 15-minute ETH / SOL / XRP late favorite (off to start, real money)
 
-A second, separate strategy on Kalshi's **hourly** BTC ladder (KXBTCD: "BTC above $X at the top
-of the hour?", about 188 strikes an hour, settled like the 15-minute market on the 60-second
-BRTI average). It runs next to the 15-minute bot with **its own $100 of paper money**, in every
-mode, and can't place a real order. Its panel is "Hourly favorite · paper money" and its
-settings are in the Hourly tab.
+Three setups, one per coin, on Kalshi's 15-minute ETH, SOL and XRP up/down markets (KXETH15M, KXSOL15M,
+KXXRP15M), in `bot/coins15.py`. Near the end of each window, if one side is a heavy favorite at 95-99¢
+with a tight spread, it rests a bid 1¢ over the best bid (no fee) between 3 and 2 minutes left and holds
+it to the end. One contract, one trade per coin per window.
 
-Every 2 seconds it finds the current hour's ladder. In the last 20 minutes (not the final
-minute) it picks the strike whose favorite costs closest to 85¢ (75-94¢, spread 3¢ or less),
-waits for it to hold 10 seconds, and bids one cent over the best bid for 1 contract, never paying
-the ask. One trade an hour, held to settlement. Half of each paper win goes to its own vault.
+- Every coin starts **off**. Pick "ETH 15m", "SOL 15m" or "XRP 15m" above the setup cards to turn one on.
+- Each coin's paper-money switch starts **off**: once turned on, it places real orders whenever the bot is
+  Started in live or demo mode. In paper mode it uses pretend money. The card's PAPER / REAL buttons switch it.
+- Settings are in the "15-min coins" tab.
 
-Why: in Kalshi's data for Nov 27 - Dec 3 2026 (128 hours, `research/hourly_edge.py`), favorites
-at 80-99¢ in the last 20 minutes earned about +2.6¢ a contract as a resting bid (±0.6¢),
-positive in both halves of the data. Earlier in the hour and near-50¢ prices showed nothing,
-and no trade size beat the market. It's 5 days of data from a falling market, so treat it as
-a lead, not a proof: judge it by "won" against "avg price" over a few hundred hours.
+Why 95-99¢ and not ~90¢: in one month of Kalshi data (3,000 windows a coin, `research/coin15_edge.py`),
+~90¢ favorites in the last few minutes lost money on all three coins. 95-99¢ with a resting bid was the only
+setup positive on all three in the newest third (about +1¢ a contract). Small edge, one month of data.
+
+The BTC hourly favorite was retired on Dec 5, 2026: the bot no longer runs it and its panel and settings are gone.
 
 ## Hourly ladder (draft, paper money only)
 
-A third strategy on the same hourly BTC ladder, running next to the 15-minute bot and the hourly
-favorite, with **its own $100 of paper money**. It can't place a real order. Settings are in the
+A strategy on the hourly BTC ladder, running next to the 15-minute bot, with **its own $100 of paper money**. It can't place a real order. Settings are in the
 "Hourly ladder" tab of `settings.json`; results go to the activity feed and `trades.csv` as
 `hourly-multi-paper`.
 

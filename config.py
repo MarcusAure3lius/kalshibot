@@ -145,22 +145,6 @@ FIELDS = [
     ("BUY_MIN_PRICE", 0.15, "Market maker / lag: never buy below ($)", "", "Filters"),
     ("BUY_MAX_PRICE", 0.85, "Market maker / lag: never buy above ($)", "", "Filters"),
 
-    # ---- Hourly favorite: Kalshi's hourly BTC ladder, paper money only (bot/hourly.py)
-    ("ENABLE_HOURLY", True, "Hourly favorite", "Trades Kalshi's hourly BTC 'above $X' ladder next to the 15-minute bot. In the last minutes of each hour it rests a bid on the favorite its fair-value model likes best and holds it to settlement. Paper money or real is set by 'Hourly: paper money' below.", "Hourly"),
-    ("HOURLY_PAPER", True, "Hourly: paper money", "On: the hourly trades its own pretend money and never places a real order (safe for testing). Off: it places real orders on Kalshi through the same path as the 15-minute bot, but only while the bot is Started in live or demo mode. One contract a trade is about a dollar at risk. Turn this off only once the paper results convince you.", "Hourly"),
-    ("HOURLY_PAPER_BALANCE", 100.0, "Hourly: paper starting balance ($)", "", "Hourly"),
-    ("HOURLY_START_MIN", 10, "Hourly: start with this many minutes left", "188 hours of data: the maker edge on favorites is in the last ~10 minutes; earlier is flat.", "Hourly"),
-    ("HOURLY_END_S", 120, "Hourly: stop with this many seconds left", "The final ~2 minutes get noisy.", "Hourly"),
-    ("HOURLY_MIN_PRICE", 0.85, "Hourly: lowest favorite price ($)", "Favorites 85-98¢ carried the edge in both halves of the data; below 85¢ was negative.", "Hourly"),
-    ("HOURLY_MAX_PRICE", 0.98, "Hourly: highest favorite price ($)", "Never pays more than this.", "Hourly"),
-    ("HOURLY_TARGET_PRICE", 0.90, "Hourly: pick the strike whose favorite is closest to ($)", "Used only when the fair-value model is off. ~90¢ favorites were the sweet spot.", "Hourly"),
-    ("HOURLY_MAX_SPREAD", 0.02, "Hourly: skip strikes with a spread wider than ($)", "Tighter spreads were a touch steadier.", "Hourly"),
-    ("HOURLY_USE_MODEL", True, "Hourly: use the fair-value model", "Like the pros: price each strike from your BTC feed and its volatility, and bid the favorite the market underprices (biggest model edge) instead of just the one nearest the target price.", "Hourly"),
-    ("HOURLY_MIN_EDGE", 0.0, "Hourly: model must beat the price by ($)", "Only bid when the model's probability for the side exceeds its ask by at least this. 0 = bid whenever the model agrees it's a favorite.", "Hourly"),
-    ("HOURLY_CONFIRM_S", 10, "Hourly: price must stay in range for (s)", "", "Hourly"),
-    ("HOURLY_WAIT_S", 20, "Hourly: cancel an unfilled bid after (s)", "It may bid again on the next pass while the setup still holds.", "Hourly"),
-    ("HOURLY_CONTRACTS", 1, "Hourly: contracts per trade", "", "Hourly"),
-
     # ---- Other coins: hourly favorite on ETH / SOL / XRP ladders, each toggled on its own (bot/coins.py)
     ("ENABLE_ETH", False, "Ethereum hourly favorite", "Trades Kalshi's hourly ETH 'above $X' ladder the same way as the BTC hourly: late in the hour it rests a bid on the favorite nearest your price dial and holds it to settlement. Off by default.", "Coins"),
     ("ETH_PAPER", True, "Ethereum: paper money", "On: pretend money, never a real order. Off: real orders on Kalshi, but only while the bot is Started in live/demo. ETH is far thinner than BTC, so prove it on paper first.", "Coins"),
@@ -180,6 +164,24 @@ FIELDS = [
     ("MULTICOIN_CONTRACTS", 1, "Coins: contracts per trade", "", "Coins"),
     ("MULTICOIN_POLL_S", 6, "Coins: seconds between checks", "A touch slower than BTC to stay under Kalshi's rate limits with several coins at once.", "Coins"),
     ("MULTICOIN_PAPER_BALANCE", 100.0, "Coins: paper starting balance each ($)", "", "Coins"),
+
+    # ---- 15-minute coins: late favorite on ETH / SOL / XRP 15-minute up/down markets (bot/coins15.py)
+    ("ENABLE_ETH15", False, "Ethereum 15-min late favorite", "Kalshi's 15-minute ETH up/down market. Near the end of each window, if one side is a heavy favorite (95-99¢) with a tight spread, it rests a bid 1¢ over the best bid (no fee) and holds it to the end. One trade a window. Off to start.", "15-min coins"),
+    ("ETH15_PAPER", False, "Ethereum 15-min: paper money", "Off (default): real orders on Kalshi while the bot is Started in live or demo mode (in paper mode it uses pretend money anyway). On: always pretend money.", "15-min coins"),
+    ("ENABLE_SOL15", False, "Solana 15-min late favorite", "Same as the ETH setup, on Kalshi's 15-minute SOL market. Off to start.", "15-min coins"),
+    ("SOL15_PAPER", False, "Solana 15-min: paper money", "Off (default): real orders while Started in live/demo. On: always pretend money.", "15-min coins"),
+    ("ENABLE_XRP15", False, "XRP 15-min late favorite", "Same as the ETH setup, on Kalshi's 15-minute XRP market. Off to start.", "15-min coins"),
+    ("XRP15_PAPER", False, "XRP 15-min: paper money", "Off (default): real orders while Started in live/demo. On: always pretend money.", "15-min coins"),
+    ("C15_MIN_PRICE", 0.95, "15-min coins: lowest favorite price ($)", "One month of data (Nov 4 - Dec 6, 2026, 3,000 windows a coin): favorites near 90¢ lost money on all three coins; 95-99¢ was the only band positive on all three in the newest third (about +1¢ a contract with a resting bid).", "15-min coins"),
+    ("C15_MAX_PRICE", 0.99, "15-min coins: highest favorite price ($)", "Never pays more than this.", "15-min coins"),
+    ("C15_START_S", 180, "15-min coins: start with this many seconds left", "180 = the last 3 minutes. Earlier starts (4-5 min) were about the same; the final minute was worse.", "15-min coins"),
+    ("C15_END_S", 120, "15-min coins: stop with this many seconds left", "No new bids in the final 2 minutes, and a waiting bid is canceled then.", "15-min coins"),
+    ("C15_MAX_SPREAD", 0.03, "15-min coins: skip if the spread is wider than ($)", "", "15-min coins"),
+    ("C15_CONFIRM_S", 3, "15-min coins: price must stay in range for (s)", "", "15-min coins"),
+    ("C15_WAIT_S", 20, "15-min coins: cancel an unfilled bid after (s)", "It may bid again while the setup still holds.", "15-min coins"),
+    ("C15_CONTRACTS", 1, "15-min coins: contracts per trade", "1 contract at 95-99¢ is about a dollar at risk.", "15-min coins"),
+    ("C15_POLL_S", 3, "15-min coins: seconds between checks", "", "15-min coins"),
+    ("C15_PAPER_BALANCE", 100.0, "15-min coins: paper starting balance each ($)", "Used only in paper.", "15-min coins"),
 
     # ---- Hourly ladder (DRAFT): several small buys an hour across strikes, paper money only (bot/hourly_multi.py)
     ("ENABLE_HOURLY_MULTI", True, "Hourly ladder (draft, paper only)", "Draft. Several buys each hour on Kalshi's hourly BTC ladder, one per minute, each on a different strike: 80-90c favorites in the last 10 minutes, after the price holds for 5 seconds, 10% of the balance each, held to the end. Its own paper money; it never places a real order.", "Hourly ladder"),
@@ -278,6 +280,24 @@ FIELDS = [
     ("RECORD", True, "Record data for backtests", "", "Model"),
 ]
 DEFAULTS = {f[0]: f[1] for f in FIELDS}
+
+# Retired (Dec 5, 2026): the BTC hourly favorite (bot/hourly.py). The bot no longer runs it and it is
+# gone from the dashboard and settings. These stay as fixed values only because bot/hourly.py and its
+# tests still read them; settings.json can no longer change them.
+ENABLE_HOURLY = False
+HOURLY_PAPER = True
+HOURLY_PAPER_BALANCE = 100.0
+HOURLY_START_MIN = 10
+HOURLY_END_S = 120
+HOURLY_MIN_PRICE = 0.85
+HOURLY_MAX_PRICE = 0.98
+HOURLY_TARGET_PRICE = 0.9
+HOURLY_MAX_SPREAD = 0.02
+HOURLY_USE_MODEL = True
+HOURLY_MIN_EDGE = 0.0
+HOURLY_CONFIRM_S = 10
+HOURLY_WAIT_S = 20
+HOURLY_CONTRACTS = 1
 STALE_FEED_S = 5
 LOOP_SECONDS = 0.5
 
