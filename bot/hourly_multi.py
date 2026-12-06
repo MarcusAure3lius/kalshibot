@@ -525,6 +525,16 @@ class HourlyMulti:
             self._save()
 
     # ---------- dashboard ----------
+    def open_bets(self):
+        """Paper-only ladder buys, for the CURRENT BET card."""
+        from bot.openbets import bet_row
+        rows = []
+        for tk, pos in self.ex.positions.items():
+            r = bet_row("Ladder 1hr", False, tk, pos, _label_tk(tk), None, self.closes.get(tk))
+            if r:
+                rows.append(r)
+        return rows
+
     def state(self):
         rows = list(self.ex.settled)
         by_hour = collections.defaultdict(float)

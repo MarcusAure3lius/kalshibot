@@ -56,6 +56,9 @@ class Coin15Fav(CoinFav):
     def _tag(self):
         return f"{self.coin15.lower()}15"
 
+    def _name(self):
+        return f"{self.coin15} 15m"
+
     def _paper_balance(self):
         return config.C15_PAPER_BALANCE
 

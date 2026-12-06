@@ -231,3 +231,32 @@ def test_one_contract_switch_is_on_by_default_and_caps_every_setup():
         assert h._contracts() == 1
     with cfg(MULTICOIN_CONTRACTS=5, ONE_CONTRACT_ONLY=False):
         assert h._contracts() == 5
+
+
+def test_open_bets_show_what_is_held_and_what_is_waiting():
+    b, ev = _eth()
+    live = StopLive()
+    b.bot = types.SimpleNamespace(ex=live, trading=True)
+    from bot.exchange import Position
+    live.pos = lambda mk: live.positions.setdefault(mk.ticker, Position())
+    with cfg(**BASE):
+        k = FakeKalshi([mk(0.96, 0.97)])
+        asyncio.run(b.step(k, FeeSchedule(), _T(150)))
+        rows = b.open_bets()
+        assert len(rows) == 1 and rows[0]["kind"] == "bid" and rows[0]["name"] == "ETH 15m"
+        assert rows[0]["side"] == "up" and rows[0]["price"] == 0.96 and rows[0]["real"] is True
+        live.book_fill(b.real["oid"])
+        asyncio.run(b.step(k, FeeSchedule(), _T(145)))
+        rows = b.open_bets()
+        assert len(rows) == 1 and rows[0]["kind"] == "held" and rows[0]["contracts"] == 1
+        assert rows[0]["avg"] == 0.96 and rows[0]["worth"] == 0.96 and rows[0]["label"].startswith("above")
+        assert rows[0]["if_up"] == 0.04 and rows[0]["if_down"] == -0.96
+
+
+def test_open_bets_paper_and_hourly_names():
+    import bot.coins as c1
+    b, _ = _eth()
+    with cfg(**BASE):
+        asyncio.run(b.step(FakeKalshi([mk(0.03, 0.04)]), FeeSchedule(), _T(150)))
+        assert b.open_bets()[0]["name"] == "ETH 15m" and b.open_bets()[0]["real"] is False
+    assert c1.CoinFav("SOL", "KXSOLD", lambda *a, **k: None)._name() == "SOL 1hr"

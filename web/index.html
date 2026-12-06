@@ -85,6 +85,13 @@ canvas{display:block;width:100%}
 .betgrid{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;margin-top:6px;font-size:12px}
 .betgrid span{color:var(--muted)} .betgrid b{font-weight:700;text-align:right}
 .c-bet.has{border-color:#33C6FF66}
+.bets{display:flex;flex-direction:column;gap:5px;max-height:100%;overflow-y:auto}
+.bet{border-top:1px solid var(--line);padding-top:4px} .bet:first-child{border-top:0;padding-top:0}
+.bet .b1{display:flex;gap:6px;align-items:baseline;font-size:13px;font-weight:700;flex-wrap:wrap}
+.bet .b1 .r{margin-left:auto;font-size:12px}
+.bet .b2{font-size:10.5px;color:var(--muted);font-weight:400}
+.bet .tg{font-size:9px;letter-spacing:.06em;padding:0 5px;border-radius:2px;border:1px solid var(--line);color:var(--muted)}
+.bet .tg.real{color:var(--down);border-color:var(--down)}
 /* signal */
 .sigdot{background:var(--faint)!important;box-shadow:none!important}
 .sigbig{font-size:26px;font-weight:800;letter-spacing:.02em;line-height:1.1;color:var(--muted)}
@@ -1432,12 +1439,42 @@ function renderProfit(){
   c.lineTo(x(ys.length - 1), y(0)); c.lineTo(0, y(0)); c.closePath(); c.fillStyle = col + "22"; c.fill();
 }
 
+const SETUP_NAME = {momentum: "Momentum", latefav: "Late Entry", midfav: "Mid Entry", forced: "Late Backup"};
+const setupName = k => (k || "").split(", ").map(x => SETUP_NAME[x] || x).join(", ");
+function betClose(t){ if (!t) return ""; const m = Math.round((t - S.now) / 60); return m > 90 ? `closes in ${Math.round(m / 60)}h` : m >= 1 ? `closes in ${m}m` : m > -1 ? "closing" : "settling"; }
 function renderBet(){
-  const P = S.position, body = $("betBody");
-  $("betCard").classList.toggle("has", !!P);
+  const P = S.position, body = $("betBody"), more = S.open_bets || [];
+  $("betCard").classList.toggle("has", !!P || more.some(b => b.kind === "held"));
   const W = (S.pending || [])[0];
+  if (more.length) {                                      // several things open: one compact row for each
+    const rows = [];
+    if (P) {
+      const head = P.contracts >= 1 ? `<span class="${P.side === "up" ? "pos" : "neg"}">${fmtN(P.contracts)} ${P.side === "up" ? "UP" : "DOWN"}</span> @ ${cents(P.avg)}` : `closed out (${fmtN(P.paired)} paired)`;
+      rows.push(`<div class="bet"><div class="b1">BTC 15m <span class="tg">${esc(setupName(P.strategy))}</span> ${head}<span class="r ${P.unrealized == null ? "" : P.unrealized >= 0 ? "pos" : "neg"}">${P.worth != null ? money(P.worth) : ""}${P.unrealized == null ? "" : ` (${money(P.unrealized, true)})`}</span></div>
+        <div class="b2">if UP wins ${money(P.if_up, true)} · if DOWN wins ${money(P.if_down, true)}</div></div>`);
+    } else if (W) {
+      rows.push(`<div class="bet"><div class="b1">BTC 15m <span class="tg">${esc(setupName(W.strategy))}</span> bid ${fmtN(W.shares)} <span class="${W.side === "up" ? "pos" : "neg"}">${W.side === "up" ? "UP" : "DOWN"}</span> @ ${cents(W.price)}</div><div class="b2">waiting for a seller · cancels in ${Math.ceil(W.left_s)}s</div></div>`);
+    }
+    for (const b of more) {
+      const yn = b.name.includes("BTC") ? (b.side === "up" ? "UP" : "DOWN") : (b.side === "up" ? "YES" : "NO");
+      const tag = `<span class="tg${b.real ? " real" : ""}">${b.real ? "REAL" : "PAPER"}</span>`;
+      if (b.kind === "bid") {
+        rows.push(`<div class="bet"><div class="b1">${esc(b.name)} ${tag} bid ${fmtN(b.contracts)} <span class="${b.side === "up" ? "pos" : "neg"}">${yn}</span> @ ${cents(b.price)}</div>
+          <div class="b2">${esc(b.label)} · waiting for a seller, not bought yet · ${betClose(b.close)}</div></div>`);
+      } else {
+        const win = b.side === "up" ? b.if_up : b.if_down, lose = b.side === "up" ? b.if_down : b.if_up;
+        const head = b.contracts >= 1 ? `<span class="${b.side === "up" ? "pos" : "neg"}">${fmtN(b.contracts)} ${yn}</span> @ ${cents(b.avg)}` : `closed out (${fmtN(b.paired)} paired)`;
+        rows.push(`<div class="bet"><div class="b1">${esc(b.name)} ${tag} ${head}<span class="r ${b.unrealized == null ? "" : b.unrealized >= 0 ? "pos" : "neg"}">${b.worth != null ? money(b.worth) : ""}${b.unrealized == null ? "" : ` (${money(b.unrealized, true)})`}</span></div>
+          <div class="b2">${esc(b.label)} · right ${money(win, true)} · wrong ${money(lose, true)} · ${betClose(b.close)}</div></div>`);
+      }
+    }
+    const n = rows.length;
+    $("betTag").text = `${n} OPEN`;
+    body.html = `<div class="bets">${rows.join("")}</div>`;
+    return;
+  }
   if (!P && W) {
-    $("betTag").text = W.strategy.toUpperCase();
+    $("betTag").text = `BTC 15M · ${setupName(W.strategy).toUpperCase()}`;
     body.html = `<div class="betline"><span class="cy">Waiting to buy</span> ${fmtN(W.shares)} <span class="${W.side === "up" ? "pos" : "neg"}">${W.side.toUpperCase()}</span> @ ${cents(W.price)}</div>
       <div class="sub">Limit order at the bid, no fee. Cancels in ${Math.ceil(W.left_s)}s if nobody sells.</div>`;
     return;
@@ -1448,7 +1485,7 @@ function renderBet(){
     body.html = `<div class="betline mut">No open bet</div><div class="sub">${S.trading ? (next ? `${esc(next.name)} ${esc(next.detail)}` : esc(S.entry_note || "")) : "Press START to let the bot trade."}</div>`;
     return;
   }
-  $("betTag").text = (P.strategy || "").toUpperCase();
+  $("betTag").text = `BTC 15M · ${setupName(P.strategy).toUpperCase()}`;
   const sideCls = P.side === "up" ? "pos" : "neg";
   const head = P.contracts >= 1 ? `<span class="${sideCls}">${fmtN(P.contracts)} ${P.side.toUpperCase()}</span> @ ${cents(P.avg)}` : `Closed out (${fmtN(P.paired)} paired)`;
   const u = P.unrealized;

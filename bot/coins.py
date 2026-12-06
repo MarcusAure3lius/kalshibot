@@ -22,6 +22,7 @@ from bot.exchange import PaperExchange, position_from_dict, position_to_dict
 from bot.kalshi import parse_market
 from bot.vault import Vault
 from bot.hourly import side_prices, _f, _label, _ts, _side_ask
+from bot.openbets import bet_row, bid_row
 
 COINS = [("ETH", "KXETHD"), ("SOL", "KXSOLD"), ("XRP", "KXXRPD")]
 
@@ -65,6 +66,7 @@ class CoinFav:
         self.tp = {}                                      # ticker -> resting 99¢ take-profit bid (paper)
         self.real_tp = {}                                 # ticker -> resting 99¢ take-profit bid (real)
         self.since, self.seen = {}, set()
+        self._ms, self._labels = [], {}                   # latest market rows; ticker -> 'above $3,101' for the CURRENT BET card
         self.view = {"status": "starting", "hour": None, "left": None, "pick": None, "checks": []}
         self.last_warn = 0.0
         self._open_events, self._events_at, self._event_close = [], 0.0, {}
@@ -82,6 +84,9 @@ class CoinFav:
 
     def _tag(self):
         return self.coin.lower()
+
+    def _name(self):
+        return f"{self.coin} 1hr"
 
     def _paper_balance(self):
         return config.MULTICOIN_PAPER_BALANCE
@@ -265,6 +270,7 @@ class CoinFav:
             self.view["status"] = "out of paper money"
             return
         self.markets[mk.ticker], self.closes[mk.ticker] = mk, mk.close
+        self._labels[mk.ticker] = _label(m)
         ex.fill_reason = f"{self.coin} favorite"
         oid = await ex.place_bid(mk, side, px, n, strategy=self.mode_tag, reason=f"{self.coin} favorite", now=now)
         self.pending = {"oid": oid, "ticker": mk.ticker, "side": side, "price": px, "placed": now,
@@ -401,6 +407,7 @@ class CoinFav:
             return
         n = self._contracts()
         self.markets[mk.ticker], self.closes[mk.ticker] = mk, mk.close
+        self._labels[mk.ticker] = _label(m)
         base = live.pos(mk).shares[side]
         oid = await live.place_bid(mk, side, px, n, strategy=self.mode_tag, reason=f"{self.coin} favorite",
                                    ttl=self._wait_s(), now=now)
@@ -459,6 +466,29 @@ class CoinFav:
                 self.event("settle", f"{tk} settled {'Yes' if winner == 'up' else 'No'}: "
                                      f"{'+' if pnl >= 0 else '-'}${abs(pnl):.2f}", real=True)
             self.real_hold.pop(tk, None)
+
+    # ---- what's open right now (the CURRENT BET card) ----
+    def open_bets(self):
+        live = self._real_ex()
+        real = live is not None
+        rows = []
+        if real:
+            held = [(tk, live.positions.get(tk)) for tk in self.real_hold]
+            resting = self.real
+        else:
+            held = list(self.ex.positions.items())
+            resting = self.pending
+        for tk, pos in held:
+            if pos is None:
+                continue
+            m = next((x for x in self._ms if x["ticker"] == tk), None)
+            r = bet_row(self._name(), real, tk, pos, self._labels.get(tk, ""), m, self.closes.get(tk))
+            if r:
+                rows.append(r)
+        if resting:
+            rows.append(bid_row(self._name(), real, resting["ticker"], resting["side"], resting["price"], 1,
+                                self._labels.get(resting["ticker"], ""), self.closes.get(resting["ticker"])))
+        return rows
 
     # ---- dashboard ----
     def _show(self, event, left, p, now):

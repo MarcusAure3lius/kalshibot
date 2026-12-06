@@ -528,6 +528,16 @@ class Bot:
                 "worth": round(worth, 2), "unrealized": round(worth - cost, 2) if bid is not None else None,
                 "strategy": strat}
 
+    def _open_bets(self):
+        """Everything else that is open or waiting to fill, beyond the BTC bet: coins, 15-minute coins, ladder."""
+        rows = []
+        for b in self.coins.bots + self.coins15.bots + [self.hourly_multi]:
+            try:
+                rows += b.open_bets()
+            except Exception:
+                pass
+        return rows
+
     # ---------- dashboard state ----------
     def idle_for_update(self, now=None):
         """(ok, why): safe to stop, update and restart? Nothing open, nothing resting, and either not
@@ -618,6 +628,7 @@ class Bot:
                          "filled": v["counted"], "left_s": max(0, config.ENTRY_WAIT_S - (now - v["placed"]))}
                         for k, v in self.engine.pending.items()],
             "position": self._position(m, b),
+            "open_bets": self._open_bets(),
             "last_action": self.engine.last_action,
             "tape": list(self.tape)[:25],
             "flow": {"up": round(self.flow["up"], 2), "down": round(self.flow["down"], 2),
