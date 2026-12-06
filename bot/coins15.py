@@ -134,7 +134,6 @@ class Coin15Fav(CoinFav):
     def state(self):
         out = super().state()
         out.update(coin=self.coin, key=f"{self.coin15.lower()}15", window=out.get("hour"),
-                   real_setting=not self.paper(),       # the switch; "paper" above is what it's trading now
                    band=[config.C15_MIN_PRICE, config.C15_MAX_PRICE])
         if out.get("paper"):
             out["start"] = config.C15_PAPER_BALANCE

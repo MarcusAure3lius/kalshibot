@@ -68,7 +68,8 @@ body.has-live .btn.kill{display:inline-block}
 .pb{padding:10px 12px;flex:1;min-height:0;position:relative}
 .c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
 .c-radar{grid-column:1/6} .c-btc{grid-column:6/13} .c-setups{grid-column:1/13}
-.c-btc .pb{min-height:270px} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
+.c-alt{grid-column:span 4} .c-alt .pb{min-height:190px} .c-alt .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)}
+.c-alt .ph .r b{font-weight:700} .c-btc .pb{min-height:270px} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
 .c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
 .c-more{grid-column:1/13}
 canvas{display:block;width:100%}
@@ -493,6 +494,7 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
   .c-tape{grid-column:1/7} .c-blot{grid-column:7/13} .c-perf{grid-column:1/13}
 }
 @media (max-width:760px){
+  .c-alt{grid-column:1/13}
   .grid>.p{grid-column:1/-1!important}
   .setups,.more,.prof{grid-template-columns:1fr}
   header.bar{flex-wrap:wrap}
@@ -671,6 +673,19 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
       <span class="r periods" role="group" aria-label="Chart range" id="rangeBtns">
         <button data-r="win" aria-pressed="true">THIS WINDOW</button><button data-r="3600" aria-pressed="false">1H</button><button data-r="14400" aria-pressed="false">4H</button></span></div>
     <div class="pb"><canvas id="priceChart"></canvas></div>
+  </section>
+
+  <section class="p c-alt">
+    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>ETH<span class="r num" id="altTxtETH">–</span></div>
+    <div class="pb"><canvas id="altETH" aria-label="ETH price this 15-minute window against Kalshi's target"></canvas></div>
+  </section>
+  <section class="p c-alt">
+    <div class="ph"><i style="background:var(--cyan);box-shadow:0 0 6px var(--cyan)"></i>SOL<span class="r num" id="altTxtSOL">–</span></div>
+    <div class="pb"><canvas id="altSOL" aria-label="SOL price this 15-minute window against Kalshi's target"></canvas></div>
+  </section>
+  <section class="p c-alt">
+    <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>XRP<span class="r num" id="altTxtXRP">–</span></div>
+    <div class="pb"><canvas id="altXRP" aria-label="XRP price this 15-minute window against Kalshi's target"></canvas></div>
   </section>
 
   <section class="p c-setups">
@@ -1380,7 +1395,7 @@ function render(){
   renderAction();
 
   if (w) { renderOdds(w); drawRadar(w, left, clockTxt, d); }
-  drawBtc();
+  drawBtc(); drawAlts();
   renderFlow(); renderTapeTbl(); renderBlotter(); renderRules(); renderPerf(); renderSystem(); renderSettled();
   if (dataOpen) renderData();
   if (window.hyperOn && window.hyperUpdate) window.hyperUpdate();
@@ -1483,7 +1498,7 @@ $("setups").addEventListener("click", async e => {
   const r = await postSettings({[`${coin}_PAPER`]: v === "paper"});
   if (!r.ok) return toast("Couldn't change it", r.error || "", "bad");
   if (settings) settings.values = r.values;
-  const c = (S.coins || []).find(x => x.coin === coin); if (c) c.paper = v === "paper";
+  const c = (S.coins || []).find(x => x.coin === coin); if (c) c.real_setting = v === "real";
   const c15 = (S.coins15 || []).find(x => x.key === coin.toLowerCase()); if (c15) c15.real_setting = v === "real";
   renderSetups(); buildSettings && buildSettings();
 });
@@ -1517,10 +1532,10 @@ function renderSetups(){
     </div>`).join("");
   for (const c of (S.coins || [])) {                 // ETH / SOL / XRP as cards alongside the others
     const picked = isPicked(c.coin.toLowerCase());
-    const real = c.paper === false;
+    const real = !!c.real_setting, live = c.paper === false;   // real = the switch; live = trading real money right now
     const st = !picked ? "off" : c.status === "bid resting" ? "pending" : c.pick ? "watching" : "closed";
     const tag = c.pick ? ` <span class="${c.pick.side === "up" ? "pos" : "neg"}">${c.pick.side === "up" ? "YES" : "NO"} ${Math.round(c.pick.ask * 100)}¢</span>` : "";
-    const cash = real ? "real money" : "paper money";
+    const cash = live ? "real money" : real ? "real money once Started in live" : "paper money";
     const why = !picked ? "turned off" : c.hour ? `ladder ${c.hour} · ${cash}` : `waiting for an hourly ladder · ${cash}`;
     html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
       <h5>${esc(c.coin)} favorite${tag}<span class="st">${label[st]}</span></h5>
@@ -1877,6 +1892,40 @@ function drawPrice(w){
 }
 
 function crossV(c, xx, t, b){ c.strokeStyle = C.muted; c.setLineDash([2, 3]); c.beginPath(); c.moveTo(Math.round(xx) + .5, t); c.lineTo(Math.round(xx) + .5, b); c.stroke(); c.setLineDash([]); }
+
+const altFmt = (v, ref = v) => v == null ? "–" : ref >= 1000 ? Math.round(v).toLocaleString() : ref >= 10 ? v.toFixed(2) : v.toFixed(4);
+function drawAlt(coin){
+  const A = S.alts && S.alts[coin], cv = $("alt" + coin); if (!cv) return;
+  const [c, W, H] = setup(cv), padT = 6, padB = 16, x1 = W - PR;
+  const txt = $("altTxt" + coin);
+  if (!A) { txt.text = "–"; return; }
+  const w = A.window, now = S.now, open = w ? w.open : now - 900, close = w ? w.close : now;
+  const strike = w && w.strike, up = w && w.up_bid != null && w.up_ask != null ? (w.up_bid + w.up_ask) / 2 : null;
+  const d = strike != null && A.price != null ? A.price - strike : null;
+  txt.html = `$${altFmt(A.price)}${d != null ? ` · <b class="${d >= 0 ? "pos" : "neg"}">${d >= 0 ? "UP" : "DOWN"} ${altFmt(Math.abs(d), A.price)}</b>` : ""}${up != null ? ` · Up ${Math.round(up * 100)}¢` : ""}`;
+  const pts = (A.path || []).filter(p => p[0] >= open - 1).concat(A.price != null ? [[Math.min(now, close), A.price]] : []);
+  const x = t => (t - open) / (close - open) * x1;
+  c.fillStyle = C.amber + "14"; c.fillRect(x(close - 60), padT, x1 - x(close - 60), H - padT - padB);
+  const vals = pts.map(p => p[1]).concat(strike != null ? [strike] : []);
+  if (!vals.length) { c.fillStyle = C.faint; c.fillText(`Waiting for ${coin} prices…`, 6, H / 2); return; }
+  let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * .15, Math.abs(hi) * 2e-4); lo -= pad; hi += pad;
+  const y = v => padT + (hi - v) / (hi - lo) * (H - padT - padB);
+  gridLines(c, W, H, 0, x1, 3, i => altFmt(hi - (hi - lo) * i / 3), padT, padB);
+  c.fillStyle = C.faint; for (let m = 0; m <= 15; m += 5) { c.textAlign = m === 0 ? "left" : m === 15 ? "right" : "center"; c.fillText(hm(open + m * 60), x(open + m * 60), H - 6); } c.textAlign = "left";
+  if (strike != null) {
+    const ys = y(strike);
+    if (pts.length > 1) { c.save(); c.beginPath(); c.moveTo(x(pts[0][0]), ys); pts.forEach(p => c.lineTo(x(p[0]), y(p[1]))); c.lineTo(x(pts[pts.length - 1][0]), ys); c.closePath(); c.clip();
+      let g = c.createLinearGradient(0, padT, 0, ys); g.addColorStop(0, C.up + "55"); g.addColorStop(1, C.up + "05"); c.fillStyle = g; c.fillRect(0, 0, W, ys);
+      g = c.createLinearGradient(0, ys, 0, H); g.addColorStop(0, C.down + "05"); g.addColorStop(1, C.down + "55"); c.fillStyle = g; c.fillRect(0, ys, W, H); c.restore(); }
+    c.strokeStyle = C.amber; c.setLineDash([4, 4]); c.beginPath(); c.moveTo(0, ys); c.lineTo(x1, ys); c.stroke(); c.setLineDash([]);
+    c.fillStyle = C.amber; c.fillRect(x1 + 2, ys - 8, PR - 4, 16); c.fillStyle = C.bg; c.fillText(altFmt(strike), x1 + 6, ys);
+  }
+  glowRuns(c, pts, p => [x(p[0]), y(p[1])], p => strike == null ? C.text : p[1] >= strike ? C.up : C.down, 1.5);
+  const last = pts[pts.length - 1];
+  if (last) { const ly = y(last[1]); c.fillStyle = C.text; c.beginPath(); c.arc(x(last[0]), ly, 3, 0, 7); c.fill();
+    c.fillStyle = strike == null ? C.cyan : last[1] >= strike ? C.up : C.down; c.fillRect(x1 + 2, ly - 8, PR - 4, 16); c.fillStyle = C.bg; c.fillText(altFmt(last[1]), x1 + 6, ly); }
+}
+const drawAlts = () => ["ETH", "SOL", "XRP"].forEach(drawAlt);
 
 function drawBtc(){
   if (range === "win") { if (S.window) drawPrice(S.window); return; }

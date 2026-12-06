@@ -3,7 +3,7 @@ KXXRPD), each toggled and sized on its own.
 
 It mirrors the BTC hourly favorite, minus the fair-value model: late in the hour it rests a bid on
 the favorite nearest a per-coin price dial (the 'mid favorite' standard, 75¢ by default) and holds
-it to settlement. Paper by default; with {COIN}_PAPER off AND the bot Started in live/demo it places
+it to settlement. Off to start and real money by default ({COIN}_PAPER off): once on, and with the bot Started in live/demo it places
 real orders through the same KalshiExchange the 15-minute bot uses (post-only, short TTL, kill-switch
 order group), one contract a trade.
 
@@ -75,7 +75,7 @@ class CoinFav:
         return bool(getattr(config, f"ENABLE_{self.coin}", False))
 
     def paper(self):
-        return bool(getattr(config, f"{self.coin}_PAPER", True))
+        return bool(getattr(config, f"{self.coin}_PAPER", False))
 
     def target(self):
         return max(0.5, min(0.99, getattr(config, f"{self.coin}_ENTRY_CENTS", 75) / 100.0))
@@ -481,7 +481,7 @@ class CoinFav:
 
     def state(self):
         real_ex = self._real_ex()
-        base = {"coin": self.coin, "series": self.series, "enabled": self.enabled(),
+        base = {"coin": self.coin, "series": self.series, "enabled": self.enabled(), "real_setting": not self.paper(),
                 "entry_cents": int(round(self.target() * 100)), **self.view}
         if real_ex is not None:
             rows = [r for r in real_ex.settled if f"{self.mode_tag}=" in (r.get("strategies") or "")]

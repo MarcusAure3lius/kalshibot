@@ -146,14 +146,14 @@ FIELDS = [
     ("BUY_MAX_PRICE", 0.85, "Market maker / lag: never buy above ($)", "", "Filters"),
 
     # ---- Other coins: hourly favorite on ETH / SOL / XRP ladders, each toggled on its own (bot/coins.py)
-    ("ENABLE_ETH", False, "Ethereum hourly favorite", "Trades Kalshi's hourly ETH 'above $X' ladder the same way as the BTC hourly: late in the hour it rests a bid on the favorite nearest your price dial and holds it to settlement. Off by default.", "Coins"),
-    ("ETH_PAPER", True, "Ethereum: paper money", "On: pretend money, never a real order. Off: real orders on Kalshi, but only while the bot is Started in live/demo. ETH is far thinner than BTC, so prove it on paper first.", "Coins"),
+    ("ENABLE_ETH", False, "Ethereum hourly favorite", "Trades Kalshi's hourly ETH 'above $X' ladder the same way as the BTC hourly: late in the hour it rests a bid on the favorite nearest your price dial and holds it to settlement. Off to start; real money once on (see paper money below).", "Coins"),
+    ("ETH_PAPER", False, "Ethereum: paper money", "Off (default): real orders on Kalshi while the bot is Started in live/demo (in paper mode it uses pretend money anyway). On: always pretend money. ETH is far thinner than BTC.", "Coins"),
     ("ETH_ENTRY_CENTS", 75, "Ethereum: enter near this price (¢)", "The dial. The favorite price the bot aims for. 75¢ is the mid-favorite standard.", "Coins"),
     ("ENABLE_SOL", False, "Solana hourly favorite", "Same as the ETH setup, on Kalshi's hourly SOL ladder. Off by default.", "Coins"),
-    ("SOL_PAPER", True, "Solana: paper money", "On: pretend money. Off: real orders while Started in live/demo. SOL is thin; prove it on paper first.", "Coins"),
+    ("SOL_PAPER", False, "Solana: paper money", "Off (default): real orders while Started in live/demo. On: always pretend money. SOL is thin.", "Coins"),
     ("SOL_ENTRY_CENTS", 75, "Solana: enter near this price (¢)", "The dial. 75¢ is the mid-favorite standard.", "Coins"),
     ("ENABLE_XRP", False, "XRP hourly favorite", "Same as the ETH setup, on Kalshi's hourly XRP ladder. Off by default.", "Coins"),
-    ("XRP_PAPER", True, "XRP: paper money", "On: pretend money. Off: real orders while Started in live/demo. XRP is thin; prove it on paper first.", "Coins"),
+    ("XRP_PAPER", False, "XRP: paper money", "Off (default): real orders while Started in live/demo. On: always pretend money. XRP is thin.", "Coins"),
     ("XRP_ENTRY_CENTS", 75, "XRP: enter near this price (¢)", "The dial. 75¢ is the mid-favorite standard.", "Coins"),
     ("MULTICOIN_TOLERANCE", 0.12, "Coins: how far from the dial a favorite can be ($)", "A favorite counts if its price is within this of the dial. 0.12 = ±12¢.", "Coins"),
     ("MULTICOIN_MAX_SPREAD", 0.03, "Coins: skip strikes with a spread wider than ($)", "These ladders are thinner than BTC, so a little wider than the BTC hourly.", "Coins"),
@@ -338,6 +338,29 @@ def save():
         json.dump(current(), f, indent=2)
 
 
+MIGRATION_FILE = os.path.join(HISTORY_DIR, ".coins_real_v61")   # kept outside the bot folder, so updates don't repeat it
+
+
+def _migrate_coins_real():
+    """Once (v61): the ETH / SOL / XRP hourly favorites switch to real money by default, so any saved
+    'paper money' choice is replaced, and each one is turned off so nothing starts trading real money
+    on its own. Turn them back on from the dashboard."""
+    if os.path.exists(MIGRATION_FILE):
+        return
+    g = globals()
+    for c in ("ETH", "SOL", "XRP"):
+        g[f"ENABLE_{c}"] = False
+        g[f"{c}_PAPER"] = False
+    try:
+        if os.path.exists(SETTINGS_FILE):
+            save()
+        os.makedirs(HISTORY_DIR, exist_ok=True)
+        with open(MIGRATION_FILE, "w") as f:
+            f.write("ETH/SOL/XRP hourly favorites set to real money and turned off once (v61).\n")
+    except OSError:
+        pass
+
+
 def load():
     apply(DEFAULTS)
     if os.path.exists(SETTINGS_FILE):
@@ -345,6 +368,7 @@ def load():
             apply(json.load(open(SETTINGS_FILE)))
         except Exception as e:
             print(f"[config] settings.json unreadable, using defaults: {e}")
+    _migrate_coins_real()
 
 
 def schema():

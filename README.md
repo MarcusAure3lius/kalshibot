@@ -36,6 +36,8 @@ Below that:
   target, distance from it is how far BTC is above or below. Under it, the bot's chance of
   Up next to Kalshi's price.
 - **BTC**: this window against the target, or the last 1 or 4 hours.
+- **ETH, SOL, XRP**: three smaller charts, each coin's price this 15-minute window against its Kalshi
+  target, with the distance from it and the Up price. Display only (Coinbase prices).
 - **What the bot is checking**: each setup's checklist, live, with a tick for every condition met.
 - **Who's buying**: a bar showing how much money real traders have spent buying Up vs Down
   this window, and a minute-by-minute chart (green above the line = Up, red below = Down).
@@ -82,6 +84,10 @@ The Account panel shows how much is saved, and `trades.csv` has a `locked` and `
 for every window.
 
 ## 15-minute ETH / SOL / XRP late favorite (off to start, real money)
+
+The ETH / SOL / XRP hourly favorites (Coins tab) work the same way: off to start, real money once turned on.
+Updating to v62 switches any saved "paper money" choice on those three to real money and turns them off once;
+turn them back on from the setup row.
 
 Three setups, one per coin, on Kalshi's 15-minute ETH, SOL and XRP up/down markets (KXETH15M, KXSOL15M,
 KXXRP15M), in `bot/coins15.py`. Near the end of each window, if one side is a heavy favorite at 95-99¢

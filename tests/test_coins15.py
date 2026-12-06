@@ -117,3 +117,22 @@ def test_off_does_nothing():
     with cfg(**dict(BASE, ENABLE_ETH15=False)):
         asyncio.run(b.step(FakeKalshi([mk(0.96, 0.97)]), FeeSchedule(), _T(150)))
         assert b.real is None and b.pending is None and not live.orders
+
+
+def test_hourly_coins_switch_to_real_and_off_once():
+    import json
+    d = tempfile.mkdtemp()
+    old = (config.SETTINGS_FILE, config.MIGRATION_FILE, config.current())
+    try:
+        config.SETTINGS_FILE, config.MIGRATION_FILE = os.path.join(d, "settings.json"), os.path.join(d, "mig")
+        json.dump({"ENABLE_ETH": True, "ETH_PAPER": True, "SOL_PAPER": True}, open(config.SETTINGS_FILE, "w"))
+        config.load()
+        assert config.ENABLE_ETH is False and config.ETH_PAPER is False and config.SOL_PAPER is False
+        assert json.load(open(config.SETTINGS_FILE))["ETH_PAPER"] is False
+        json.dump({**json.load(open(config.SETTINGS_FILE)), "ENABLE_ETH": True}, open(config.SETTINGS_FILE, "w"))
+        config.load()                                                      # only once: your later choice stays
+        assert config.ENABLE_ETH is True and config.ETH_PAPER is False
+        assert config.DEFAULTS["ETH_PAPER"] is False and config.DEFAULTS["ENABLE_ETH"] is False
+    finally:
+        config.SETTINGS_FILE, config.MIGRATION_FILE = old[0], old[1]
+        config.apply(old[2])
