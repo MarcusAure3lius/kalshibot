@@ -368,7 +368,7 @@ class Engine:
             return
         if ask > config.FORCE_MAX_PRICE:
             self.tries["forced"] = 3
-            self.events("info", f"Backup favorite skipped: {side} costs {ask * 100:.0f}¢, over {config.FORCE_MAX_PRICE * 100:.0f}¢")
+            self.events("info", f"Late Backup skipped: {side} costs {ask * 100:.0f}¢, over {config.FORCE_MAX_PRICE * 100:.0f}¢")
             return
         inband = ask >= config.FORCE_MIN_PRICE                                     # favorite sitting in 85-95¢
         if not self.rules.confirmed(("forced", self.mkt.ticker, side), inband, now, config.FORCE_CONFIRM_S):
@@ -382,7 +382,7 @@ class Engine:
         pw = p if side == "up" else 1 - p
         o = strategies.TakerOrder("forced", side, float(shares), min(0.99, round(ask + config.MAX_SLIPPAGE, 4)), ask,
                                   pw - ask, f"backup favorite {side} at {ask * 100:.0f}¢, {left:.0f}s left")
-        self.events("signal", f"Backup favorite: buy {shares} {side.title()} at about {ask * 100:.0f}¢ ({o.reason})")
+        self.events("signal", f"Late Backup: buy {shares} {side.title()} at about {ask * 100:.0f}¢ ({o.reason})")
         self.ex.fill_reason = o.reason
         got = await self.ex.buy_taker(self.mkt, o, books[side])
         self.cooldown[("forced", "any")] = now + 5
@@ -576,7 +576,7 @@ class Engine:
                         got = await self.ex.buy_taker(self.mkt, o, books[other])
                         if got:
                             self._action("exit", o, got, now)
-                            self.events("exit", f"Mid favorite take-profit: {lot.title()} reached "
+                            self.events("exit", f"Mid Entry take-profit: {lot.title()} reached "
                                                 f"{(1 - ask) * 100:.0f}¢, closed {got:g}")
                     continue
                 if px >= 0.001:
@@ -591,7 +591,7 @@ class Engine:
             # Universal 99¢ take-profit: every open lot gets a resting bid that closes it once its
             # side reaches TP_PRICE. Applied where the +$TAKE_PROFIT exit can't (strong favorites,
             # whose +10¢ target is unreachable) or doesn't run (held setups), so it never shadows the
-            # existing exit. Mid favorite uses its own branch above.
+            # existing exit. Mid Entry uses its own branch above.
             if config.TP_PRICE > 0 and strat != "midfav" and open_n >= 1 and pos.shares[lot] > 0 and left > 10:
                 avg = pos.cost[lot] / pos.shares[lot]
                 if held or avg > config.TP_PRICE - config.TAKE_PROFIT:
@@ -718,7 +718,7 @@ class Engine:
                              ("Not overextended (TA)", not (side and ta.overextended(side, snap)), ta.label(snap)),
                              ("Tight spread, enough contracts", book_ok[0], "" if book_ok[0] else book_ok[1])],
                             hold=config.MOM_CONFIRM_S))
-            out.append(card("latefav", "Late favorite", config.ENABLE_LATE_FAV,
+            out.append(card("latefav", "Late Entry", config.ENABLE_LATE_FAV,
                             config.LATEFAV_END_S <= left <= config.LATEFAV_START_S,
                             (f"opens with {config.LATEFAV_START_S // 60}:{config.LATEFAV_START_S % 60:02d} left" if left > config.LATEFAV_START_S
                              else "done for this window"),
@@ -736,7 +736,7 @@ class Engine:
             mf_show = mf_side or side
             mf_ask = books[mf_show].best_ask if mf_show else None
             st, en = config.MIDFAV_START_S, config.MIDFAV_END_S
-            out.append(card("midfav", "Mid favorite", config.ENABLE_MIDFAV, en <= left <= st,
+            out.append(card("midfav", "Mid Entry", config.ENABLE_MIDFAV, en <= left <= st,
                             (f"opens with {st // 60}:{st % 60:02d} left" if left > st else "done for this window"),
                             [(f"Under {st // 60}:{st % 60:02d} left", en <= left <= st, f"{max(0, left):.0f}s"),
                              (f"Price {config.MIDFAV_MIN_PRICE * 100:.0f}–{config.MIDFAV_MAX_PRICE * 100:.0f}¢",
@@ -747,7 +747,7 @@ class Engine:
                 fa = books[side].best_ask if side else None
                 bought = (pos.shares["up"] or pos.shares["down"] or
                           any(self.setup_entries.get(s) for s in ("momentum", "latefav", "midfav")))
-                out.append(card("forced", "Backup favorite", True,
+                out.append(card("forced", "Late Backup", True,
                                 config.LATEFAV_END_S <= left <= config.FORCE_AT_LEFT_S and not bought,
                                 (f"only in the last {config.FORCE_AT_LEFT_S // 60}:{config.FORCE_AT_LEFT_S % 60:02d}" if left > config.FORCE_AT_LEFT_S
                                  else "a setup already bought" if bought else "done for this window"),
@@ -768,7 +768,7 @@ class Engine:
         return best
 
     def midfav_confidence(self, now, side, books):
-        """Mid favorite's confidence checks: [(label, ok, value)]."""
+        """Mid Entry's confidence checks: [(label, ok, value)]."""
         b, a = books[side].best_bid, books[side].best_ask
         old = self._mid_ago(now, 60)
         rise = None

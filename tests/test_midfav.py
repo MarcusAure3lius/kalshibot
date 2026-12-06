@@ -1,4 +1,4 @@
-"""Mid favorite: 1 contract of the side priced 65-75c, under 5 minutes left, after 10s in range."""
+"""Mid Entry: 1 contract of the side priced 65-75c, under 5 minutes left, after 10s in range."""
 import asyncio, os, sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -80,7 +80,7 @@ def test_held_to_settlement_and_shown_on_the_dashboard():
             rest = list(ex.orders.values())
             assert len(rest) == 1 and rest[0]["side"] == "down" and rest[0]["price"] == 0.05   # only the 95c take-profit bid
             card = next(c for c in eng.scan(MKT.close - 250, 60000.0, IN, True) if c["key"] == "midfav")
-            assert card["name"] == "Mid favorite" and card["side"] == "up" and card["state"] == "in"
+            assert card["name"] == "Mid Entry" and card["side"] == "up" and card["state"] == "in"
     asyncio.run(go())
 
 
@@ -188,7 +188,7 @@ def _fill_btc(eng, t0, t1, step_bp=0.0):
 
 
 def _run(before, wild=0.0):
-    """Mid favorite with confidence on: Up priced `before` a minute ago, 70c now."""
+    """Mid Entry with confidence on: Up priced `before` a minute ago, 70c now."""
     async def go():
         with cfg(**CONF):
             ex, eng = _engine_at_minute5()
