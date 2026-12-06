@@ -76,7 +76,7 @@ class Coin15Fav(CoinFav):
         return min(0.99, config.C15_MAX_PRICE)
 
     def _contracts(self):
-        return max(1, int(config.C15_CONTRACTS))
+        return 1                                           # always one contract a trade, not a setting
 
     def _confirm_s(self):
         return config.C15_CONFIRM_S

@@ -179,7 +179,6 @@ FIELDS = [
     ("C15_MAX_SPREAD", 0.03, "15-min coins: skip if the spread is wider than ($)", "", "15-min coins"),
     ("C15_CONFIRM_S", 3, "15-min coins: price must stay in range for (s)", "", "15-min coins"),
     ("C15_WAIT_S", 20, "15-min coins: cancel an unfilled bid after (s)", "It may bid again while the setup still holds.", "15-min coins"),
-    ("C15_CONTRACTS", 1, "15-min coins: contracts per trade", "1 contract at 95-99¢ is about a dollar at risk.", "15-min coins"),
     ("C15_POLL_S", 3, "15-min coins: seconds between checks", "", "15-min coins"),
     ("C15_PAPER_BALANCE", 100.0, "15-min coins: paper starting balance each ($)", "Used only in paper.", "15-min coins"),
 

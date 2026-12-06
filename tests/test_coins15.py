@@ -49,7 +49,7 @@ class FakeKalshi:
 
 
 BASE = dict(ENABLE_ETH15=True, C15_MIN_PRICE=0.95, C15_MAX_PRICE=0.99, C15_START_S=180, C15_END_S=120,
-            C15_MAX_SPREAD=0.03, C15_CONFIRM_S=0, C15_WAIT_S=20, C15_CONTRACTS=1, C15_PAPER_BALANCE=100.0)
+            C15_MAX_SPREAD=0.03, C15_CONFIRM_S=0, C15_WAIT_S=20, C15_PAPER_BALANCE=100.0)
 
 
 def _eth():
@@ -108,6 +108,12 @@ def test_paper_bot_mode_uses_pretend_money():
         asyncio.run(b.step(k, FeeSchedule(), _T(150)))                                  # no live exchange -> paper
         assert b.pending is not None and b.pending["side"] == "down" and k.writes == 0
         assert b.state()["paper"] is True and b.state()["key"] == "eth15"
+
+
+def test_always_one_contract():
+    b, _ = _eth()
+    with cfg(**BASE):
+        assert b._contracts() == 1
 
 
 def test_off_does_nothing():
