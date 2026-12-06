@@ -263,7 +263,7 @@ def test_confidence_checks_show_on_the_mid_favorite_card():
 
 def test_midfav_size_pct_buys_a_share_of_the_account():
     async def go():
-        with cfg(**dict(ONLY_MID, MIDFAV_SIZE_PCT=0.15, MAX_WINDOW_PCT=0.25,
+        with cfg(**dict(ONLY_MID, ONE_CONTRACT_ONLY=False, MIDFAV_SIZE_PCT=0.15, MAX_WINDOW_PCT=0.25,
                         LIVE_BANKROLL_USD=100.0, MIN_ONE_CONTRACT=True)):
             ex, eng = _engine_at_minute5()
             ex.balance = 100.0

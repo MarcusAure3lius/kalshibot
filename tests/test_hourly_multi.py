@@ -126,7 +126,7 @@ def test_off_switch_and_paper_only():
 
 def test_ask_entry_sizes_by_balance_and_stops_at_the_hour_budget():
     async def go():
-        with cfg(**dict(BASE, HM_ENTRY="ask", HM_SIZE_PCT=0.10, HM_HOUR_BUDGET_PCT=0.50, HM_GAP_S=1)):
+        with cfg(**dict(BASE, ONE_CONTRACT_ONLY=False, HM_ENTRY="ask", HM_SIZE_PCT=0.10, HM_HOUR_BUDGET_PCT=0.50, HM_GAP_S=1)):
             h, ev = _bot()
             k = FakeKalshi(list(LADDER))
             fees = FeeSchedule()
@@ -146,7 +146,7 @@ def test_ask_entry_sizes_by_balance_and_stops_at_the_hour_budget():
 
 def test_ask_entry_never_pays_over_the_leg_max():
     async def go():
-        with cfg(**dict(BASE, HM_ENTRY="ask", HM_SIZE_PCT=0.10, HM_HIGH_MAX=0.94, HM_HIGH_TARGET=0.94)):
+        with cfg(**dict(BASE, ONE_CONTRACT_ONLY=False, HM_ENTRY="ask", HM_SIZE_PCT=0.10, HM_HIGH_MAX=0.94, HM_HIGH_TARGET=0.94)):
             h, _ = _bot()
             k = FakeKalshi([mk(58500, 0.92, 0.94)])
             fees = FeeSchedule()
@@ -165,7 +165,7 @@ def test_ask_entry_never_pays_over_the_leg_max():
 
 def test_bid_then_ask_takes_the_ask_when_the_bid_does_not_fill():
     async def go():
-        with cfg(**dict(BASE, HM_ENTRY="bid_then_ask", HM_SIZE_PCT=0.0, HM_CONTRACTS=2, HM_WAIT_S=10)):
+        with cfg(**dict(BASE, ONE_CONTRACT_ONLY=False, HM_ENTRY="bid_then_ask", HM_SIZE_PCT=0.0, HM_CONTRACTS=2, HM_WAIT_S=10)):
             h, _ = _bot()
             k = FakeKalshi(list(LADDER))
             fees = FeeSchedule()

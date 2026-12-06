@@ -98,7 +98,7 @@ class CoinFav:
         return self.target() + config.MULTICOIN_TOLERANCE
 
     def _contracts(self):
-        return max(1, int(config.MULTICOIN_CONTRACTS))
+        return 1 if config.ONE_CONTRACT_ONLY else max(1, int(config.MULTICOIN_CONTRACTS))
 
     def _confirm_s(self):
         return config.MULTICOIN_CONFIRM_S

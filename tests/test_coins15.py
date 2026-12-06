@@ -221,3 +221,13 @@ def test_paper_stop_loss_closes_the_position():
         k.markets = [mk(0.70, 0.72)]
         asyncio.run(b.step(k, FeeSchedule(), _T(120)))
         assert b.ex.pos(m).shares["down"] == 1                         # stopped out with the other side
+
+
+def test_one_contract_switch_is_on_by_default_and_caps_every_setup():
+    import bot.coins as c1
+    assert config.DEFAULTS["ONE_CONTRACT_ONLY"] is True
+    h = c1.CoinFav("ETH", "KXETHD", lambda *a, **k: None)
+    with cfg(MULTICOIN_CONTRACTS=5, ONE_CONTRACT_ONLY=True):
+        assert h._contracts() == 1
+    with cfg(MULTICOIN_CONTRACTS=5, ONE_CONTRACT_ONLY=False):
+        assert h._contracts() == 5

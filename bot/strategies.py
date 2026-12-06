@@ -120,7 +120,7 @@ def maker_quotes(p_up, books, mkt, inv_up, inv_down, seconds_left, elapsed, max_
             px = mkt.floor_price(ask - mkt.tick_at(ask))        # never cross: stay maker
         if px < 0.01 or px > 0.99 or not in_band(px):
             continue
-        size = config.MAKER_SIZE
+        size = 1 if config.ONE_CONTRACT_ONLY else config.MAKER_SIZE
         if max_usd is not None:                                  # per-trade % cap
             size = min(size, math.floor(max_usd / px))
         if size < mkt.min_size:

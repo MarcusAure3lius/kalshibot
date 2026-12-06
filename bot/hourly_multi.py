@@ -331,6 +331,8 @@ class HourlyMulti:
             n = int(config.HM_SIZE_PCT * self.ex.balance / price + 1e-9)
         else:
             n = int(config.HM_CONTRACTS)
+        if config.ONE_CONTRACT_ONLY:
+            n = min(n, 1)
         committed = self._committed(event)
         left = config.HM_HOUR_BUDGET_PCT * (self.ex.balance + committed) - committed
         n = min(n, int(left / price + 1e-9))
@@ -478,7 +480,7 @@ class HourlyMulti:
 
     async def _take_lock(self, client, fees, m1, m2, event):
         from bot.strategies import TakerOrder
-        n = max(1, int(config.HM_CONTRACTS))
+        n = 1 if config.ONE_CONTRACT_ONLY else max(1, int(config.HM_CONTRACTS))
         for m, side in ((m1, "up"), (m2, "down")):
             mk = parse_market(m, fees)
             self.markets[mk.ticker], self.closes[mk.ticker], self.event_of[mk.ticker] = mk, mk.close, event

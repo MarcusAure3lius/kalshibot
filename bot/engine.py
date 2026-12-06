@@ -318,6 +318,8 @@ class Engine:
                         self.rules.note_block("midfav: not enough room in this window's budget", now)
                         continue
                     shares = n
+                if config.ONE_CONTRACT_ONLY:
+                    shares = min(shares, 1)
                 if shares < self.mkt.min_size and config.MIN_ONE_CONTRACT:
                     one = max(1, math.ceil(self.mkt.min_size))          # small account: one contract if it fits
                     if one * unit <= self.risk.room(self.ex.window_spend(self.mkt), self.ex.balance) + 1e-9:
@@ -375,6 +377,8 @@ class Engine:
             return                                                                 # wait for it to hold the range
         unit = ask + self.mkt.fees.per_share(ask)
         shares = max(1, math.floor(self.risk.account * config.FORCE_SIZE_PCT / unit))
+        if config.ONE_CONTRACT_ONLY:
+            shares = 1
         if shares * unit > self.ex.balance:
             shares = math.floor(self.ex.balance / unit)
         if shares < 1:
