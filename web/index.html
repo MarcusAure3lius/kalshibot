@@ -59,7 +59,7 @@ body.has-live .btn.kill{display:inline-block}
 .alert button{margin-left:auto;color:var(--muted)}
 
 /* ---------- grid ---------- */
-.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:8px;padding:8px 10px 34px}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px 8px;padding:6px 10px 34px}
 .p{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-width:0;display:flex;flex-direction:column;position:relative}
 .p::before{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;background:linear-gradient(180deg,#ffffff05,transparent 40%)}
 .ph{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line2);font-size:11px;letter-spacing:.12em;color:var(--muted);font-weight:700}
@@ -69,7 +69,7 @@ body.has-live .btn.kill{display:inline-block}
 .c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
 .c-radar{grid-column:1/6} .c-btc{grid-column:6/13} .c-setups{grid-column:1/13}
 .c-alt{grid-column:span 4} .c-alt .pb{min-height:190px} .c-alt .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)}
-.c-alt .ph .r b{font-weight:700} .c-btc .pb{min-height:270px} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
+.c-alt .ph .r b{font-weight:700} .c-btc .pb{min-height:200px} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
 .c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
 .c-more{grid-column:1/13}
 canvas{display:block;width:100%}
@@ -108,13 +108,13 @@ canvas{display:block;width:100%}
 @keyframes sigflash{50%{background:#0E2A1E;box-shadow:0 0 28px #14E58E55}}
 @keyframes blink{50%{opacity:.2}}
 /* chance rail */
-.chance{margin-top:8px}
+.chance{margin-top:2px}
 .chance .k{font-size:10px;color:var(--muted);letter-spacing:.1em}
 .chance .cl{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
 .chance .cl b{font-size:15px}
 /* setups */
-.setups{display:grid;grid-template-columns:repeat(auto-fit,minmax(205px,1fr));gap:8px}
-.picks{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px 0}
+.setups{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:6px}
+.picks{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 10px 0}
 .pick{font:inherit;font-size:12px;font-weight:700;letter-spacing:.04em;padding:6px 12px;border-radius:5px;cursor:pointer;
   background:var(--panel2);color:var(--muted);border:1px solid var(--line);transition:box-shadow .2s,border-color .2s,color .2s}
 .pick:hover{color:var(--text,#fff)}
@@ -122,12 +122,12 @@ canvas{display:block;width:100%}
 .pick[aria-pressed=true]::before{content:"✓ "}
 .picks .mut{font-size:11px}
 .setup.picked{border-color:var(--up);box-shadow:0 0 0 1px #14E58E99,0 0 14px #14E58E44}
-.setup{border:1px solid var(--line);border-radius:5px;padding:9px 10px;background:var(--panel2)}
-.setup h5{margin:0 0 2px;font-size:12.5px;display:flex;gap:8px;align-items:center}
+.setup{border:1px solid var(--line);border-radius:5px;padding:6px 8px;background:var(--panel2)}
+.setup h5{margin:0 0 1px;font-size:12px;display:flex;gap:8px;align-items:center}
 .setup h5 .st{margin-left:auto;font-size:10px;letter-spacing:.08em;padding:1px 6px;border-radius:2px;color:var(--muted);border:1px solid var(--line)}
-.setup .why{font-size:11.5px;color:var(--muted);margin-bottom:6px}
-.setup ul{list-style:none;margin:0;padding:0;font-size:12px}
-.setup li{display:grid;grid-template-columns:16px 1fr auto;gap:6px;padding:2px 0}
+.setup .why{font-size:11px;color:var(--muted);margin-bottom:3px}
+.setup ul{list-style:none;margin:0;padding:0;font-size:10.5px;line-height:1.25}
+.setup li{display:grid;grid-template-columns:12px 1fr auto;gap:3px;padding:0}
 .setup li i{font-style:normal;font-weight:800}
 .setup li.ok i{color:var(--up)} .setup li.no i{color:var(--faint)} .setup li.no{color:var(--muted)}
 .setup li span{color:var(--muted)}
@@ -190,12 +190,12 @@ details.c-more summary::-webkit-details-marker{display:none}
 .read b{color:var(--text)}
 
 /* radar */
-.radar-wrap{position:relative;aspect-ratio:1/1;max-height:min(470px,52vh);max-width:min(470px,52vh);margin:0 auto;width:100%}
+.radar-wrap{position:relative;aspect-ratio:1/1;--rs:min(470px,23vh);max-height:var(--rs);max-width:var(--rs);margin:0 auto;width:100%}
 .radar-wrap canvas{position:absolute;inset:0;height:100%}
 .rc{position:absolute;inset:0;display:grid;place-content:center;text-align:center;pointer-events:none}
-.rc .t{font-size:40px;font-weight:800;letter-spacing:.02em;text-shadow:0 0 18px #000}
+.rc .t{font-size:calc(var(--rs) * .125);font-weight:800;letter-spacing:.02em;text-shadow:0 0 18px #000}
 .rc .l{font-size:10px;letter-spacing:.14em;color:var(--muted)}
-.rc .d{font-size:17px;font-weight:700;margin-top:6px}
+.rc .d{font-size:calc(var(--rs) * .056);font-weight:700;margin-top:2px}
 .rlegend{display:flex;gap:14px;flex-wrap:wrap;font-size:10.5px;color:var(--muted);padding-top:6px}
 .rlegend i{display:inline-block;width:10px;height:3px;margin-right:5px;vertical-align:middle}
 
@@ -675,6 +675,13 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
     <div class="pb"><canvas id="priceChart"></canvas></div>
   </section>
 
+  <section class="p c-setups">
+    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>WHAT THE BOT IS CHECKING<span class="r" id="rulesTxt">–</span></div>
+    <div class="ruleblock" id="ruleBlock" hidden></div>
+    <div class="picks" id="picks"></div>
+    <div class="pb setups" id="setups"></div>
+  </section>
+
   <section class="p c-alt">
     <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>ETH<span class="r num" id="altTxtETH">–</span></div>
     <div class="pb"><canvas id="altETH" aria-label="ETH price this 15-minute window against Kalshi's target"></canvas></div>
@@ -686,13 +693,6 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
   <section class="p c-alt">
     <div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>XRP<span class="r num" id="altTxtXRP">–</span></div>
     <div class="pb"><canvas id="altXRP" aria-label="XRP price this 15-minute window against Kalshi's target"></canvas></div>
-  </section>
-
-  <section class="p c-setups">
-    <div class="ph"><i style="background:var(--violet);box-shadow:0 0 6px var(--violet)"></i>WHAT THE BOT IS CHECKING<span class="r" id="rulesTxt">–</span></div>
-    <div class="ruleblock" id="ruleBlock" hidden></div>
-    <div class="picks" id="picks"></div>
-    <div class="pb setups" id="setups"></div>
   </section>
 
   <section class="p c-tape">
