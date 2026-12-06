@@ -25,8 +25,6 @@ button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;paddin
 .num{font-variant-numeric:tabular-nums}
 
 /* ---------- header ---------- */
-.livebar{display:none;background:var(--down);color:#1A0306;text-align:center;font-weight:800;font-size:11px;letter-spacing:.12em;padding:3px}
-body.is-live .livebar{display:block}
 header.bar{display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:#060A11E6;position:sticky;top:0;z-index:5;backdrop-filter:blur(6px)}
 .brand{display:flex;align-items:center;gap:10px;padding:8px 14px;border-right:1px solid var(--line)}
 .logo{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;background:linear-gradient(135deg,var(--up),var(--cyan));color:#02140C;font-weight:800;font-size:12px}
@@ -514,7 +512,6 @@ dialog .row{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 </style>
 </head>
 <body>
-<div class="livebar">LIVE // ORDERS USE REAL MONEY FROM YOUR KALSHI ACCOUNT</div>
 <header class="bar">
   <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small>KALSHI // BTC 15M</small></div></div>
   <button class="btn data-btn" id="switchUi" title="Switch to the cognitive-core view (visual only, changes nothing)">SWITCH UI</button>
