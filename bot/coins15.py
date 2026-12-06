@@ -11,7 +11,7 @@ Why these numbers (research/coin15_edge.py, 3,000 windows per coin, Nov 4 to Dec
   positive on all three coins in the newest third of the data: about +1¢ a contract (ETH +1.2, SOL +1.3,
   XRP +1.0) and roughly break-even on the older two thirds. Small, and one month of data.
 - Buying the ask (paying the fee) lost on every band, so this setup only bids.
-- The 99¢ take-profit is off here: closing at 99¢ gives back the 1¢ that is the whole edge.
+- The 99¢ take-profit (TP_PRICE) is on, as for the other setups.
 - Stop loss (C15_STOP_LOSS, 18¢ by default): if the favorite falls 18¢ under the entry price, the bot closes
   by buying the other side at the next price available (up to 5¢ past the ask), retried every check.
   Not backtested: set it to 0 to turn it off.
@@ -94,7 +94,7 @@ class Coin15Fav(CoinFav):
     def _poll_s(self):
         return config.C15_POLL_S
 
-    # ---- no 99¢ take-profit (closing at 99¢ gives back the edge), but a stop loss ----
+    # ---- stop loss first, then the shared 99¢ take-profit (TP_PRICE) ----
     def _stop_hit(self, m, side, pos):
         """The other side's ask when the held side has fallen C15_STOP_LOSS or more under what was paid."""
         stop = config.C15_STOP_LOSS
@@ -134,6 +134,7 @@ class Coin15Fav(CoinFav):
             if oa is not None:
                 await self._stop_out(ex, mk, side, int(abs(up - dn) + 1e-9), oa, now, False)
                 self._save()
+        await super()._manage_tp_paper(ex, ms, now)                    # then the 99¢ take-profit bid
 
     async def _manage_tp_real(self, live, now):
         ms = getattr(self, "_ms", [])
@@ -149,6 +150,7 @@ class Coin15Fav(CoinFav):
             oa = self._stop_hit(m, side, pos)
             if oa is not None:
                 await self._stop_out(live, mk, side, open_n, oa, now, True)
+        await super()._manage_tp_real(live, now)                       # then the 99¢ take-profit bid
 
     # ---- the window's market ----
     async def _current_event(self, client, now):

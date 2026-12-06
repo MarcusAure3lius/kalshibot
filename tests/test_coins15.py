@@ -1,5 +1,5 @@
 """15-minute ETH/SOL/XRP late favorite: off to start but real money (not paper) by default, picks only a
-95-99¢ favorite between 3 and 2 minutes left, bids (never takes), one trade a window, no 99¢ take-profit."""
+95-99¢ favorite between 3 and 2 minutes left, bids (never takes), one trade a window, 99¢ take-profit."""
 import asyncio, os, sys, tempfile, types
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -79,7 +79,7 @@ def test_pick_only_heavy_favorite_in_the_entry_window():
         assert coins15.pick15([mk(0.90, 0.97)], 150, 0.95, 0.99, 0.03, 180, 120) is None    # wide spread
 
 
-def test_real_mode_bids_fills_settles_and_never_takes_profit_at_99():
+def test_real_mode_bids_fills_rests_a_99_take_profit_and_settles():
     b, ev = _eth()
     live = FakeLive()
     b.bot = types.SimpleNamespace(ex=live, trading=True)
@@ -95,7 +95,8 @@ def test_real_mode_bids_fills_settles_and_never_takes_profit_at_99():
         assert not b.real and b.real_hold and EV in b.entered
         k.markets = [mk(0.99, 1.0)]
         asyncio.run(b.step(k, FeeSchedule(), _T(130)))
-        assert not live.orders                                                           # no 99c take-profit, no 2nd buy
+        tp = [o for o in live.orders.values() if o["strategy"].startswith("exit-take-profit")]
+        assert len(tp) == 1 and len(live.orders) == 1 and tp[0]["side"] == "down" and tp[0]["price"] == 0.01
         k.result_ = "up"
         asyncio.run(b.step(k, FeeSchedule(), _T(-10)))
         assert len(live.settled) == 1 and not b.real_hold
