@@ -901,7 +901,7 @@ async function loadSettings(){ settings = await fetch("/api/settings").then(r =>
 /* ---------- pick which setups trade (green glow = picked) ---------- */
 const PICKS = [["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late favorite", "ENABLE_LATE_FAV"],
                ["midfav", "Mid favorite", "ENABLE_MIDFAV"], ["forced", "Backup favorite", "ENABLE_FORCED"],
-               ["eth", "ETH", "ENABLE_ETH"], ["sol", "SOL", "ENABLE_SOL"], ["xrp", "XRP", "ENABLE_XRP"],
+               ["eth", "ETH 1hr", "ENABLE_ETH"], ["sol", "SOL 1hr", "ENABLE_SOL"], ["xrp", "XRP 1hr", "ENABLE_XRP"],
                ["eth15", "ETH 15m", "ENABLE_ETH15"], ["sol15", "SOL 15m", "ENABLE_SOL15"], ["xrp15", "XRP 15m", "ENABLE_XRP15"]];
 const isPicked = key => { const p = PICKS.find(x => x[0] === key); return !!(p && settings && settings.values[p[2]]); };
 function renderPicks(){
@@ -1538,7 +1538,7 @@ function renderSetups(){
     const cash = live ? "real money" : real ? "real money once Started in live" : "paper money";
     const why = !picked ? "turned off" : c.hour ? `ladder ${c.hour} · ${cash}` : `waiting for an hourly ladder · ${cash}`;
     html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
-      <h5>${esc(c.coin)} favorite${tag}<span class="st">${label[st]}</span></h5>
+      <h5>${esc(c.coin)} 1hr${tag}<span class="st">${label[st]}</span></h5>
       <div class="why">${esc(why)}</div>
       <ul>${(c.checks || []).map(k => `<li class="${k.ok ? "ok" : "no"}"><i>${k.ok ? "✓" : "·"}</i>${esc(k.label)}<span>${esc(k.val)}</span></li>`).join("")}</ul>
       <div class="coin-ctl" data-coin="${c.coin}">
@@ -1556,7 +1556,7 @@ function renderSetups(){
     const band = c.band ? `${Math.round(c.band[0] * 100)}-${Math.round(c.band[1] * 100)}¢` : "";
     const why = !picked ? "turned off" : `${c.status} · ${live ? "real money" : real ? "real money once Started in live" : "paper money"}${c.trades ? ` · ${c.trades} trades, ${c.pnl >= 0 ? "+" : "−"}${money(Math.abs(c.pnl))}` : ""}`;
     html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
-      <h5>${esc(base)} 15m favorite${tag}<span class="st">${label[st]}</span></h5>
+      <h5>${esc(base)} 15m${tag}<span class="st">${label[st]}</span></h5>
       <div class="why">${esc(why)}</div>
       <ul>${(c.checks || []).map(k => `<li class="${k.ok ? "ok" : "no"}"><i>${k.ok ? "✓" : "·"}</i>${esc(k.label)}<span>${esc(k.val)}</span></li>`).join("")}</ul>
       <div class="coin-ctl" data-coin="${base}15">
