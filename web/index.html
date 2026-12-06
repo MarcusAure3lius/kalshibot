@@ -396,9 +396,9 @@ dialog{background:var(--panel);color:var(--text);border:1px solid var(--down);bo
 .coin-money button{font-size:9px;letter-spacing:.05em;padding:2px 7px;border-radius:3px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
 .coin-money button.sel[data-v="paper"]{color:var(--text);border-color:var(--text)}
 .coin-money button.sel[data-v="real"]{color:#1A0306;background:var(--down);border-color:var(--down)}
-.coin-dialm{display:flex;align-items:center;gap:6px;font-size:10px;color:var(--muted);flex:1;min-width:120px}
+.coin-dialm{display:flex;flex-direction:column;gap:3px;font-size:10px;color:var(--muted);flex:1;min-width:130px}
 .coin-dialm b{color:var(--cyan);font-size:11px}
-.coin-dialm input[type=range]{flex:1;min-width:70px;accent-color:var(--cyan)}
+.coin-dialm input[type=range]{width:100%;height:18px;accent-color:var(--cyan);cursor:pointer;touch-action:none}
 .coins-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px}
 .coin{border:1px solid var(--line);border-radius:6px;padding:10px 12px;background:var(--panel2);opacity:.55;transition:opacity .15s,border-color .15s}
 .coin.on{opacity:1;border-color:var(--cyan)}
@@ -1498,6 +1498,9 @@ function renderHourly(){
 }
 
 // ETH/SOL/XRP card controls live inside the setups grid now (enable is the pick row above).
+let coinDialActive = false;                              // true while a dial is being dragged: pause setup re-renders
+$("setups").addEventListener("pointerdown", e => { if (e.target.closest(".coinDial")) coinDialActive = true; });
+window.addEventListener("pointerup", () => { if (coinDialActive) { coinDialActive = false; renderSetups(); } });
 $("setups").addEventListener("click", async e => {
   const b = e.target.closest(".coin-money button"); if (!b) return;
   const coin = b.closest(".coin-ctl").dataset.coin, v = b.dataset.v;
@@ -1510,10 +1513,13 @@ $("setups").addEventListener("click", async e => {
 });
 $("setups").addEventListener("input", e => {
   const s = e.target.closest(".coinDial"); if (!s) return;
+  coinDialActive = true;                                  // keyboard/drag input also pauses rebuilds
   const el = $(`dialv-${s.dataset.coin}`); if (el) el.textContent = s.value + "\u00A2";
+  const c = (S.coins || []).find(x => x.coin === s.dataset.coin); if (c) c.entry_cents = parseInt(s.value, 10);  // keep state live so a later render shows the dragged value
 });
 $("setups").addEventListener("change", async e => {
   const s = e.target.closest(".coinDial"); if (!s) return;
+  coinDialActive = false;
   const coin = s.dataset.coin, cents = parseInt(s.value, 10);
   const r = await postSettings({[`${coin}_ENTRY_CENTS`]: cents});
   if (!r.ok) return toast("Couldn't set the dial", r.error || "", "bad");
@@ -1524,6 +1530,7 @@ $("setups").addEventListener("change", async e => {
 });
 
 function renderSetups(){
+  if (coinDialActive) return;                             // mid-drag: don't rebuild the grid (it would reset the slider)
   const L = S.setups || [];
   if (!L.length) { $("setups").html = `<div class="mut">Checklists appear once the window has prices.</div>`; return; }
   const label = {pending: "ORDER PLACED", go: "BUY", confirming: "CONFIRMING", blocked: "BLOCKED", in: "BOUGHT", watching: "WATCHING", closed: "CLOSED", off: "OFF"};
