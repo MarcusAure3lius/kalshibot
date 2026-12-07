@@ -133,8 +133,9 @@ def _verdict(n, edge_c, split, span_days):
 
 
 class Journal:
-    def __init__(self, path=None, load_history=True):
+    def __init__(self, path=None, load_history=True, only_mode=None):
         self.path = path or config.JOURNAL_FILE
+        self.only_mode = only_mode       # a paper twin keeps only its own account's windows
         self.fills = []                  # dicts
         self.windows = []                # settled rows from the exchange
         self._pending = []               # fills waiting for markouts
@@ -202,6 +203,9 @@ class Journal:
                 with open(config.TRADE_LOG) as fh:
                     for r in csv.DictReader(fh):
                         try:
+                            rm = r.get("mode") or "paper"
+                            if (self.only_mode and rm != self.only_mode) or (not self.only_mode and rm == "btc-paper"):
+                                continue
                             self.windows.append({"time": int(float(r["time"])), "ticker": r["ticker"], "winner": r["winner"],
                                                  "pnl": float(r["pnl"]), "cost": float(r.get("cost") or 0),
                                                  "mode": r.get("mode") or "paper", "historic": True})

@@ -83,16 +83,49 @@ class Bot:
         self.paper_ex = PaperExchange(self._twin_event)
         self.paper_ex.mode_name = lambda: "btc-paper"
         self.paper_ex.vault = Vault("btc-paper")
+        self.twin_state_file = os.path.join(config.HISTORY_DIR, "btc_paper_state.json")
+        self.journal_twin = Journal(path=os.path.join(config.HISTORY_DIR, "journal_btc_paper.csv"), only_mode="btc-paper")
+        self._twin_saved = None
         rows = self._history_rows("btc-paper")
         if rows:
             self.paper_ex.balance = rows[-1]["balance"]
             self.paper_ex.settled = rows
+        try:                                              # open bets and balance survive a restart, like the paper account
+            from bot.exchange import position_from_dict
+            with open(self.twin_state_file) as f:
+                st = json.load(f)
+            self.paper_ex.balance = float(st.get("balance", self.paper_ex.balance))
+            for tk, d in (st.get("positions") or {}).items():
+                self.paper_ex.positions[tk] = position_from_dict(d)
+            for f_ in st.get("open_fills") or []:
+                self.journal_twin.add_fill(f_)
+        except (OSError, ValueError):
+            pass
         self.risk_twin = RiskManager(self.paper_ex.balance, self._twin_event)
         self.engine_twin = Engine(self.paper_ex, self.risk_twin, self.sampler, self.feed, self._twin_event,
-                                  rules=Discipline(quiet), journal=Journal(path=os.devnull, load_history=False))
+                                  rules=Discipline(quiet), journal=self.journal_twin)
         self.engine_twin.twin = True
         self.engine.partner = self.engine_twin
         self.paper_ex.on_fill = self.engine_twin._on_fill
+
+    def _save_twin(self):
+        from bot.exchange import position_to_dict
+        st = {"balance": round(self.paper_ex.balance, 6),
+              "positions": {tk: position_to_dict(p) for tk, p in self.paper_ex.positions.items()
+                            if p.shares["up"] > 0 or p.shares["down"] > 0},
+              "open_fills": [{k: v for k, v in f.items() if k not in ("id", "historic")}
+                             for f in self.journal_twin.fills if f.get("pnl") is None and not f.get("historic")]}
+        blob = json.dumps(st, default=float)
+        if blob == self._twin_saved:
+            return
+        try:
+            tmp = self.twin_state_file + ".tmp"
+            with open(tmp, "w") as f:
+                f.write(blob)
+            os.replace(tmp, self.twin_state_file)
+            self._twin_saved = blob
+        except OSError:
+            pass
 
     # ---------- events ----------
     def event(self, kind, text, **data):
@@ -211,7 +244,7 @@ class Bot:
                 break
             await asyncio.sleep(1)
         cur = self.engine.mkt.ticker if self.engine.mkt else None
-        for tk in list(self.ex.positions):
+        for tk in list(dict.fromkeys(list(self.ex.positions) + list(self.paper_ex.positions))):
             if tk != cur:
                 asyncio.create_task(self._settle(types.SimpleNamespace(ticker=tk, close=0)))
 
@@ -483,6 +516,7 @@ class Bot:
             if now - last_tick >= 1:
                 last_tick = now
                 self._save_paper()
+                self._save_twin()
                 self.rec.tick(raw, books)
                 up = books["up"]
                 mid = (up.best_bid + up.best_ask) / 2 if up.best_bid and up.best_ask else None
@@ -505,6 +539,9 @@ class Bot:
                     tp = await self.paper_ex.settle(mkt, winner, official)
                     if tp is not None:
                         self.risk_twin.record(tp, self.paper_ex.balance + self.paper_ex.vault.locked)
+                        if self.paper_ex.settled:
+                            self.journal_twin.on_settle(self.paper_ex.settled[-1])
+                        self._save_twin()
                         self.event("settle", f"[BTC paper] {mkt.ticker} settled {winner.title()}: "
                                              f"{'+' if tp >= 0 else '-'}${abs(tp):.2f}")
                 except Exception as e:
@@ -701,6 +738,9 @@ class Bot:
         if not light:
             out.update({
                 "btc_hist": list(self.btc_hist),
+                "btc_paper": {"balance": round(self.paper_ex.balance + self.paper_ex.vault.locked, 2),
+                              "perf": self.journal_twin.stats(), "trades": self.journal_twin.recent(100),
+                              "periods": self.journal_twin.periods(now, "btc-paper")},
                 "perf": self.journal.stats(),
                 "reliability": self.journal.reliability(now),
                 "trades": self.journal.recent(300),
