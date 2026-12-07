@@ -1528,13 +1528,17 @@ function renderSignal(){
 let coinDialActive = false;                              // true while a dial is being dragged: pause setup re-renders
 $("setups").addEventListener("pointerdown", e => { if (e.target.closest(".coinDial")) coinDialActive = true; });
 window.addEventListener("pointerup", () => { if (coinDialActive) { coinDialActive = false; renderSetups(); } });
+const BTC_PAPER_KEYS = {momentum: "MOMENTUM", latefav: "LATEFAV", midfav: "MIDFAV", forced: "FORCED"};
 $("setups").addEventListener("click", async e => {
   const b = e.target.closest(".coin-money button"); if (!b) return;
   const coin = b.closest(".coin-ctl").dataset.coin, v = b.dataset.v;
-  if (v === "real" && !confirm(`Trade ${coin} with REAL money?\n\nIt places real orders on Kalshi while the bot is Started in live mode (one contract, about a dollar at risk per trade). ${coin} is thin \u2014 prove it on paper first.`)) return;
+  const btcKey = Object.keys(BTC_PAPER_KEYS).find(k => BTC_PAPER_KEYS[k] === coin);
+  if (v === "real" && btcKey && !confirm(`Trade this BTC setup with REAL money?\n\nIt places real orders on Kalshi while the bot is Started in live mode.`)) return;
+  if (v === "real" && !btcKey && !confirm(`Trade ${coin} with REAL money?\n\nIt places real orders on Kalshi while the bot is Started in live mode (one contract, about a dollar at risk per trade). ${coin} is thin \u2014 prove it on paper first.`)) return;
   const r = await postSettings({[`${coin}_PAPER`]: v === "paper"});
   if (!r.ok) return toast("Couldn't change it", r.error || "", "bad");
   if (settings) settings.values = r.values;
+  const bc = btcKey && (S.setups || []).find(x => x.key === btcKey); if (bc) bc.paper = v === "paper";
   const c = (S.coins || []).find(x => x.coin === coin); if (c) c.real_setting = v === "real";
   const c15 = (S.coins15 || []).find(x => x.key === coin.toLowerCase()); if (c15) c15.real_setting = v === "real";
   renderSetups(); buildSettings && buildSettings();
@@ -1566,6 +1570,8 @@ function renderSetups(){
       <h5>${esc(x.name)}${x.side ? ` <span class="${x.side === "up" ? "pos" : "neg"}">${x.side.toUpperCase()}</span>` : ""}<span class="st">${label[x.state]}</span></h5>
       <div class="why">${esc(x.detail)}</div>
       <ul>${x.checks.map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
+      ${BTC_PAPER_KEYS[x.key] ? `<div class="coin-ctl" data-coin="${BTC_PAPER_KEYS[x.key]}">
+        <span class="coin-money"><button data-f="money" data-v="paper" class="${x.paper ? "sel" : ""}">PAPER</button><button data-f="money" data-v="real" class="${!x.paper ? "sel" : ""}">REAL</button></span></div>` : ""}
     </div>`).join("");
   for (const c of (S.coins || [])) {                 // ETH / SOL / XRP as cards alongside the others
     const picked = isPicked(c.coin.toLowerCase());

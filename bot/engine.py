@@ -23,6 +23,10 @@ from bot.journal import Journal
 from bot.model import prob_up
 
 
+PAPER_FLAG = {"momentum": "MOMENTUM_PAPER", "latefav": "LATEFAV_PAPER", "midfav": "MIDFAV_PAPER",
+              "forced": "FORCED_PAPER"}
+
+
 class Engine:
     def __init__(self, exchange, risk, sampler, feed=None, events=None, rules=None, journal=None):
         self.ex = exchange
@@ -57,6 +61,24 @@ class Engine:
         self._now = None
         self.mid_hist = collections.deque(maxlen=400)   # (time, Up mid) for mid favorite's price-rise check
         self._ctx = None
+        self.twin = False                 # the paper twin: runs only the setups switched to paper money
+        self.partner = None               # on the main engine: its paper twin
+
+    # ---------- which engine trades which setup ----------
+    def paper_flag(self, key):
+        return bool(getattr(config, PAPER_FLAG[key], False)) if key in PAPER_FLAG else False
+
+    def _runs(self, key):
+        """The main engine trades a setup unless it is on paper money while the bot is live; the twin trades
+        only those. In paper mode the main engine runs everything."""
+        flagged = self.paper_flag(key)
+        return flagged if self.twin else not (flagged and self.ex.live)
+
+    def _owner(self, key):
+        """The engine that actually trades this setup right now (its entries and orders feed the dashboard card)."""
+        if not self.twin and self.partner is not None and self.ex.live and self.paper_flag(key):
+            return self.partner
+        return self
 
     # ---------- window lifecycle ----------
     async def set_market(self, mkt):
@@ -219,7 +241,7 @@ class Engine:
             return
 
         # forced bet: the bot's best guess once a window (for measuring its win rate). Skips the rules gate.
-        if config.ENABLE_FORCED:
+        if config.ENABLE_FORCED and self._runs("forced"):
             await self._forced_bet(now, p, books, left)
 
         # 2. setups
@@ -230,16 +252,16 @@ class Engine:
             trend_z = math.log(raw / past) / (sigma * math.sqrt(config.TREND_LOOKBACK_S))
         self.ta = ta.snapshot(self.sampler, now, raw, sigma)
         cands = []
-        if config.ENABLE_MOMENTUM:
+        if config.ENABLE_MOMENTUM and self._runs("momentum"):
             mom = strategies.momentum(self.p_model, books, self.mkt, elapsed, trend_z)
             sides = {o.side for o in mom}
             for side in ("up", "down"):
                 ok = self.rules.confirmed(("momentum", self.mkt.ticker, side), side in sides, now, config.MOM_CONFIRM_S)
                 if ok:
                     cands += [o for o in mom if o.side == side]
-        if config.ENABLE_LATE_FAV:
+        if config.ENABLE_LATE_FAV and self._runs("latefav"):
             cands += strategies.late_favorite(self.p_model, books, self.mkt, left, trend_z)
-        if config.ENABLE_MIDFAV:
+        if config.ENABLE_MIDFAV and self._runs("midfav"):
             mf = strategies.mid_favorite(books, self.mkt, left)
             if config.MIDFAV_CONFIDENCE:                # optional: price rose into the range, BTC calm
                 mf = [o for o in mf if all(ok for _, ok, _ in self.midfav_confidence(now, o.side, books))]
@@ -247,9 +269,9 @@ class Engine:
             for side in ("up", "down"):               # in range for MIDFAV_CONFIRM_S straight; leaving resets it
                 if self.rules.confirmed(("midfav", self.mkt.ticker, side), side in in_range, now, config.MIDFAV_CONFIRM_S):
                     cands += [o for o in mf if o.side == side]
-        if config.ENABLE_LATE:
+        if config.ENABLE_LATE and not self.twin:
             cands += strategies.late(p, books, self.mkt, left, self.ex.balance)
-        if config.ENABLE_LAG:
+        if config.ENABLE_LAG and not self.twin:
             cands += strategies.lag(p, books, self.mkt, elapsed, self.ex.balance)
 
         # 3. gate
@@ -349,7 +371,7 @@ class Engine:
                     self.rules.confirmed(("momentum", self.mkt.ticker, o.side), False, now, 0)   # fresh hold next time
                 pos = self.ex.pos(self.mkt)
 
-        if config.ENABLE_MAKER and self.rules.window_ok(self.mkt.ticker)[0]:
+        if config.ENABLE_MAKER and not self.twin and self.rules.window_ok(self.mkt.ticker)[0]:
             await self._requote(now, p, books, left, elapsed)
         elif self.quotes:
             await self._drop_quotes()
@@ -665,16 +687,18 @@ class Engine:
 
         def card(key, name, enabled, t_open, t_detail, checks, hold=0, sd=None):
             cs, ca = (sd, books[sd].best_ask) if sd else (side, ask)     # this card's side and ask
+            own = self._owner(key)
             c = {"key": key, "name": name, "side": cs, "ask": ca, "p": ps if not sd else None, "progress": 0.0,
+                 "paper": self.paper_flag(key),
                  "checks": [{"label": l, "ok": bool(ok), "val": v} for l, ok, v in checks]}
             if not enabled:
                 c.update(state="off", detail="turned off in Settings")
-            elif key in self.pending:
-                pe = self.pending[key]
+            elif key in own.pending:
+                pe = own.pending[key]
                 c.update(state="pending", side=pe["side"],
                          detail=f"bid {pe['shares']:g} at {pe['price'] * 100:.0f}¢, "
                                 f"{max(0, config.ENTRY_WAIT_S - (now - pe['placed'])):.0f}s left to fill")
-            elif self.setup_entries.get(key, 0) >= config.MAX_ENTRIES_PER_SETUP:
+            elif own.setup_entries.get(key, 0) >= config.MAX_ENTRIES_PER_SETUP:
                 c.update(state="in", detail="bought this window")
             elif not t_open or elapsed < config.EARLIEST_ENTRY_MIN * 60:
                 c.update(state="closed", detail=t_detail if t_open else f"no buys before minute {config.EARLIEST_ENTRY_MIN}")

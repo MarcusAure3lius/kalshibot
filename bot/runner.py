@@ -19,6 +19,7 @@ from bot.feeds import CompositeFeed, seed_sigma
 from bot.kalshi import KalshiClient, friendly, is_ours
 from bot.model import PriceSampler
 from bot.recorder import Recorder
+from bot.vault import Vault
 from bot.risk import RiskManager
 from bot.hourly_multi import HourlyMulti
 from bot.coins import Coins
@@ -43,6 +44,7 @@ class Bot:
         self.journal = Journal()
         self.engine = Engine(self.ex, self.risk, self.sampler, self.feed, self.event,
                              rules=self.rules, journal=self.journal)
+        self._make_twin()
         self.books = None
         self.books_ts = 0.0
         self.path = collections.deque(maxlen=1200)       # (t, price, p_model, up_mid)
@@ -70,6 +72,27 @@ class Bot:
         config.ensure_history()
         self._load_activity()
         self._load_paper()
+
+    # ---------- the BTC paper twin: setups switched to paper money trade pretend money beside the real ones ----------
+    def _twin_event(self, kind, text, **data):
+        if kind != "window":
+            self.event(kind, "[BTC paper] " + text, **data)
+
+    def _make_twin(self):
+        quiet = lambda *a, **k: None
+        self.paper_ex = PaperExchange(self._twin_event)
+        self.paper_ex.mode_name = lambda: "btc-paper"
+        self.paper_ex.vault = Vault("btc-paper")
+        rows = self._history_rows("btc-paper")
+        if rows:
+            self.paper_ex.balance = rows[-1]["balance"]
+            self.paper_ex.settled = rows
+        self.risk_twin = RiskManager(self.paper_ex.balance, self._twin_event)
+        self.engine_twin = Engine(self.paper_ex, self.risk_twin, self.sampler, self.feed, self._twin_event,
+                                  rules=Discipline(quiet), journal=Journal(path=os.devnull, load_history=False))
+        self.engine_twin.twin = True
+        self.engine.partner = self.engine_twin
+        self.paper_ex.on_fill = self.engine_twin._on_fill
 
     # ---------- events ----------
     def event(self, kind, text, **data):
@@ -272,6 +295,7 @@ class Bot:
             return
         self.trading = False
         await self.engine.pull_quotes()
+        await self.engine_twin.pull_quotes()
         n = await self.ex.cancel_all()
         self.status = "Stopped. Open positions still settle normally."
         extra = f" ({n} on Kalshi)" if self.ex.live else ""
@@ -375,6 +399,7 @@ class Bot:
                     if new and (m is None or new.ticker != m.ticker):
                         old = m
                         await self.engine.set_market(new)
+                        await self.engine_twin.set_market(new)
                         self.rec.market(new)
                         self.path.clear()
                         self.tape.clear()
@@ -387,6 +412,7 @@ class Bot:
                     if fresh.get("floor_strike"):
                         m.strike = float(fresh["floor_strike"])
                         self.engine.strike_proxy = None
+                        self.engine_twin.strike_proxy = None
             except Exception as e:
                 self.event("warn", f"Market lookup failed: {e}")
             await asyncio.sleep(2)
@@ -424,6 +450,8 @@ class Bot:
                         self._tape_add(t)
                         if self.trading:
                             self.ex.on_trade(t)
+                            if self.ex.live:
+                                self.paper_ex.on_trade(t)
                 except Exception as e:
                     self.event("warn", f"Trade fetch failed: {e}")
             await asyncio.sleep(1)
@@ -440,8 +468,12 @@ class Bot:
             try:
                 if self.trading:
                     await self.engine.step(now, raw, books, feed_ok=ok)
+                    if self.ex.live:                       # setups on paper money trade here, beside the real ones
+                        await self.engine_twin.step(now, raw, books, feed_ok=ok)
                     if now - last_sync > (1 if self.ex.live else 2):
                         await self.ex.sync()
+                        if self.ex.live:
+                            await self.paper_ex.sync()
                         last_sync = now
                 else:
                     self.engine.estimate(now, raw, books) if now < m.close else None
@@ -469,6 +501,14 @@ class Bot:
                 winner = None
             if winner:
                 self.rec.resolve(mkt.ticker, winner, official)
+                try:
+                    tp = await self.paper_ex.settle(mkt, winner, official)
+                    if tp is not None:
+                        self.risk_twin.record(tp, self.paper_ex.balance + self.paper_ex.vault.locked)
+                        self.event("settle", f"[BTC paper] {mkt.ticker} settled {winner.title()}: "
+                                             f"{'+' if tp >= 0 else '-'}${abs(tp):.2f}")
+                except Exception as e:
+                    self.event("warn", f"[BTC paper] couldn't settle {mkt.ticker} ({e})")
                 pnl = await self.ex.settle(mkt, winner, official)
                 off = f" at ${official:,.2f}" if official else ""
                 if pnl is None:
@@ -509,9 +549,9 @@ class Bot:
         except (KeyError, ValueError, TypeError):
             pass
 
-    def _position(self, m, b):
+    def _position(self, m, b, ex=None):
         """The bet that's open right now, in plain numbers."""
-        pos = self.ex.positions.get(m.ticker) if m else None
+        pos = (ex or self.ex).positions.get(m.ticker) if m else None
         if not pos or (pos.shares["up"] < 1e-9 and pos.shares["down"] < 1e-9):
             return None
         up, dn = pos.shares["up"], pos.shares["down"]
@@ -536,6 +576,24 @@ class Bot:
                 rows += b.open_bets()
             except Exception:
                 pass
+        rows += self._twin_open_bets()
+        return rows
+
+    def _twin_open_bets(self):
+        """The BTC setups on paper money: what they hold and any bid waiting to fill."""
+        m, rows = self.engine_twin.mkt, []
+        if not m:
+            return rows
+        label = f"above ${m.strike:,.2f}" if m.strike else "BTC 15m"
+        P = self._position(m, self.books, self.paper_ex) if self.books else None
+        if P:
+            rows.append({"kind": "held", "name": "BTC 15m", "real": False, "ticker": m.ticker, "label": label,
+                         "side": P["side"], "contracts": P["contracts"], "paired": P["paired"], "avg": P["avg"],
+                         "cost": P["cost"], "if_up": P["if_up"], "if_down": P["if_down"], "worth": P["worth"],
+                         "unrealized": P["unrealized"], "close": m.close})
+        for strat, pe in self.engine_twin.pending.items():
+            rows.append({"kind": "bid", "name": "BTC 15m", "real": False, "ticker": m.ticker, "label": label,
+                         "side": pe["side"], "price": pe["price"], "contracts": pe["shares"], "close": m.close})
         return rows
 
     # ---------- dashboard state ----------
@@ -547,6 +605,9 @@ class Bot:
             return False, "a position is open"
         if self.ex.orders or self.engine.pending:
             return False, "an order is resting"
+        if self.paper_ex.orders or self.engine_twin.pending or any(
+                p.shares["up"] > 0 or p.shares["down"] > 0 for p in self.paper_ex.positions.values()):
+            return False, "a paper bet is open"
         m = self.engine.mkt
         if self.trading and m:
             elapsed = now - m.open
