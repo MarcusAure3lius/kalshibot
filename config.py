@@ -26,6 +26,7 @@ ACTIVITY_FILE = os.path.join(HISTORY_DIR, "activity.jsonl")  # everything the bo
 STATE_FILE = os.path.join(HISTORY_DIR, "paper_state.json")   # paper balance and open positions
 HOURLY_STATE_FILE = os.path.join(HISTORY_DIR, "hourly_paper.json")   # hourly paper balance and open bets
 HM_STATE_FILE = os.path.join(HISTORY_DIR, "hourly_multi_paper.json")  # hourly ladder (draft) paper balance and open bets
+HP_STATE_FILE = os.path.join(HISTORY_DIR, "hourly_pro_paper.json")    # BTC 1hr Pro paper balance and open bets
 VAULT_FILE = os.path.join(HISTORY_DIR, "vault.json")         # locked profits, per mode (never traded)
 PRESETS_FILE = os.path.join(HISTORY_DIR, "presets.json")     # your saved settings presets
 REPORTS_FILE = os.path.join(HISTORY_DIR, "reports.jsonl")    # group reporting: one text line per settled window
@@ -195,6 +196,19 @@ FIELDS = [
     ("C15_STOP_LOSS", 0.25, "15-min coins: stop loss (¢ below your entry, 0 = off)", "If the favorite falls this far under what you paid, the bot sells out at the next price available, even if the price jumped past the stop. Use 0.18 for 18¢.", "15-min coins"),
     ("C15_PAPER_BALANCE", 100.0, "15-min coins: paper starting balance each ($)", "Used only in paper.", "15-min coins"),
 
+    # ---- BTC 1hr Pro: model-checked late favorite on Kalshi's hourly BTC ladder, paper money only (bot/hourly_pro.py)
+    ("ENABLE_HOURLY_PRO", False, "BTC 1hr Pro", "One trade an hour on Kalshi's hourly BTC ladder: in the last 5 to 2.5 minutes it looks at every strike, keeps the 88-94c favorites whose price is not above what the bot's own BTC model says they are worth, and buys the one the model likes best. Held to settlement. Paper money only, off until you pick it.", "BTC 1hr Pro"),
+    ("HP_PAPER_BALANCE", 100.0, "BTC 1hr Pro: paper starting balance ($)", "", "BTC 1hr Pro"),
+    ("HP_START_S", 300, "BTC 1hr Pro: start looking with this many seconds left", "Tested 3 to 5 minutes. 6 minutes and earlier lost money in the data.", "BTC 1hr Pro"),
+    ("HP_END_S", 150, "BTC 1hr Pro: stop with this many seconds left", "Under about 2 minutes the data turned negative on the newest third.", "BTC 1hr Pro"),
+    ("HP_MIN_PRICE", 0.88, "BTC 1hr Pro: lowest price to pay ($)", "", "BTC 1hr Pro"),
+    ("HP_MAX_PRICE", 0.94, "BTC 1hr Pro: highest price to pay ($)", "Also never at or above the global buy cap.", "BTC 1hr Pro"),
+    ("HP_MAX_SPREAD", 0.03, "BTC 1hr Pro: skip strikes with a spread wider than ($)", "", "BTC 1hr Pro"),
+    ("HP_USE_MODEL", True, "BTC 1hr Pro: require the BTC model to agree", "The model is BTC's price and its last 30 minutes of 1-minute moves, treated as a bell curve, with the last-minute average Kalshi settles on. Off = buy any favorite in the band. In testing the model filter turned a +2c average into +3 to +8c.", "BTC 1hr Pro"),
+    ("HP_MIN_EDGE", 0.0, "BTC 1hr Pro: model value minus price paid, at least ($)", "0 = the model must say the favorite is worth at least what you pay (before the fee). Higher = pickier, fewer trades.", "BTC 1hr Pro"),
+    ("HP_VOL_MULT", 1.0, "BTC 1hr Pro: volatility multiplier", "1.0 = measured volatility as is. Higher = assumes bigger swings, so it asks for a bigger cushion.", "BTC 1hr Pro"),
+    ("HP_CONFIRM_S", 3, "BTC 1hr Pro: pick must hold for (s)", "", "BTC 1hr Pro"),
+    ("HP_CONTRACTS", 1, "BTC 1hr Pro: contracts per trade", "Capped at 1 while 'Every entry buys 1 contract only' is on.", "BTC 1hr Pro"),
     # ---- Hourly ladder (DRAFT): several small buys an hour across strikes, paper money only (bot/hourly_multi.py)
     ("ENABLE_HOURLY_MULTI", True, "Hourly ladder (draft, paper only)", "Draft. Several buys each hour on Kalshi's hourly BTC ladder, one per minute, each on a different strike: 80-90c favorites in the last 10 minutes, after the price holds for 5 seconds, 10% of the balance each, held to the end. Its own paper money; it never places a real order.", "Hourly ladder"),
     ("HM_PAPER_BALANCE", 100.0, "Ladder: paper starting balance ($)", "", "Hourly ladder"),

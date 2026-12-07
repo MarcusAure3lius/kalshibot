@@ -913,7 +913,7 @@ async function loadSettings(){ settings = await fetch("/api/settings").then(r =>
 const PICKS = [["scalper", "Early Scalper", "ENABLE_SCALPER"], ["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late Entry", "ENABLE_LATE_FAV"],
                ["midfav", "Mid Entry", "ENABLE_MIDFAV"], ["forced", "Late Backup", "ENABLE_FORCED"],
                ["eth", "ETH 1hr", "ENABLE_ETH"], ["sol", "SOL 1hr", "ENABLE_SOL"], ["xrp", "XRP 1hr", "ENABLE_XRP"],
-               ["eth15", "ETH 15m", "ENABLE_ETH15"], ["sol15", "SOL 15m", "ENABLE_SOL15"], ["xrp15", "XRP 15m", "ENABLE_XRP15"]];
+               ["hpro", "BTC 1hr Pro", "ENABLE_HOURLY_PRO"], ["eth15", "ETH 15m", "ENABLE_ETH15"], ["sol15", "SOL 15m", "ENABLE_SOL15"], ["xrp15", "XRP 15m", "ENABLE_XRP15"]];
 const isPicked = key => { const p = PICKS.find(x => x[0] === key); return !!(p && settings && settings.values[p[2]]); };
 function renderPicks(){
   if (!settings) return;
@@ -1629,6 +1629,19 @@ function renderSetups(){
       </div>
     </div>`;
   }
+  { const h = S.hourly_pro;                          // BTC 1hr Pro: always paper money
+    if (h) {
+      const picked = isPicked("hpro");
+      const st = !picked ? "off" : h.status === "bought this hour" ? "in" : h.pick && h.pick.held_s >= 3 ? "go" : h.pick ? "confirming" : (h.left != null && h.left <= 360) ? "watching" : "closed";
+      const tag = h.pick ? ` <span class="${h.pick.side === "up" ? "pos" : "neg"}">${h.pick.side === "up" ? "YES" : "NO"} ${Math.round(h.pick.ask * 100)}¢</span>` : "";
+      const why = !picked ? "turned off" : `${h.status} · paper money${h.buys ? ` · ${h.buys} trades, ${h.pnl >= 0 ? "+" : "−"}${money(Math.abs(h.pnl))}` : ""}`;
+      const fx = setupFx("hpro", h.checks || [], st);
+      html += `<div class="setup${picked ? " picked" : ""}${fx[0]}"${fx[1]} data-state="${st}">
+        <h5>BTC 1hr Pro${tag}<span class="st">${label[st]}</span></h5>
+        <div class="why">${esc(why)}</div>
+        <ul>${(h.checks || []).map(k => `<li class="${k.ok ? "ok" : "no"}"><i>${k.ok ? "✓" : "·"}</i>${esc(k.label)}<span>${esc(k.val)}</span></li>`).join("")}</ul>
+      </div>`;
+    } }
   $("setups").html = html;
 }
 

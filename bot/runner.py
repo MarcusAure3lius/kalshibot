@@ -22,6 +22,7 @@ from bot.recorder import Recorder
 from bot.vault import Vault
 from bot.risk import RiskManager
 from bot.hourly_multi import HourlyMulti
+from bot.hourly_pro import HourlyPro
 from bot.coins import Coins
 from bot.coins15 import Coins15
 from bot.altfeed import AltPrices
@@ -63,6 +64,8 @@ class Bot:
         self.since = int(time.time())                  # account stats count from here
         self.ex.on_fill = self.engine._on_fill
         self.hourly_multi = HourlyMulti(self.event)       # hourly ladder multi-buy DRAFT, paper money only, off by default
+        self.hourly_pro = HourlyPro(self.event)            # BTC 1hr Pro: model-checked late favorite, paper money only, off by default
+        self.hourly_pro.sampler = self.sampler
         self.coins = Coins(self.event)                    # ETH / SOL / XRP hourly favorite, each toggled on its own
         self.alts = AltPrices()                           # ETH / SOL / XRP prices for the dashboard charts (display only)
         self.coins15 = Coins15(self.event)                # ETH / SOL / XRP 15-minute late favorite, off to start
@@ -270,6 +273,7 @@ class Bot:
         await asyncio.gather(self.feed.run(), self._sample_loop(), self._market_loop(),
                              self._book_loop(), self._trades_loop(), self._trade_loop(),
                              self.hourly_multi.run(self.data, self.fees),
+                             self.hourly_pro.run(self.data, self.fees),
                              self.coins.run(self.data, self.fees),
                              self.coins15.run(self.data, self.fees),
                              self._alts_loop())
@@ -608,7 +612,7 @@ class Bot:
     def _open_bets(self):
         """Everything else that is open or waiting to fill, beyond the BTC bet: coins, 15-minute coins, ladder."""
         rows = []
-        for b in self.coins.bots + self.coins15.bots + [self.hourly_multi]:
+        for b in self.coins.bots + self.coins15.bots + [self.hourly_multi, self.hourly_pro]:
             try:
                 rows += b.open_bets()
             except Exception:
@@ -718,6 +722,7 @@ class Bot:
             "entry_note": self.engine.entry_note if self.trading else "press Start to trade",
             "setups": self.engine.setups,
             "hourly_multi": self.hourly_multi.state(),
+            "hourly_pro": self.hourly_pro.state(),
             "coins": self.coins.state(),
             "coins15": self.coins15.state(),
             "alts": self.alts.state(),

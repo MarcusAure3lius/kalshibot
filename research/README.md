@@ -152,3 +152,12 @@ over more hours and regimes before any real money.
 - Whether the price rose or fell into the band over the last minute made no reliable difference.
 - Small edge, one month of one market regime. In the bot as the **15-min coins** setups (`bot/coins15.py`):
   off to start, real money (not paper) when turned on and the bot is Started in live.
+
+## BTC 1hr Pro (Dec 6, 2026) — research/hourly_pro_bt.py
+215 hours of KXBTCD minute candles (Nov 24 - Dec 6) + Coinbase BTC 1-minute closes; tuned on the older 2/3, checked on the
+newest 1/3, buying the ask and paying the fee. A first run showed +18c a trade: that was a one-minute look-ahead (Coinbase
+candle keys are start times). Fixed (prices shifted one minute). After the fix:
+  * Model-only trading (buy the strike with the biggest model-vs-price gap): 9 of 231 settings positive in both parts. Not usable.
+  * Favorites at 88-94c, 3-5 minutes left, only if the model says the side is worth at least the ask: +3 to +8c a contract after
+    fees, positive in both parts at L3/L4/L5; 6 minutes and 2 minutes were negative in places. 30-60 trades per setting: small.
+  * Setup: bot/hourly_pro.py (paper only, off by default).

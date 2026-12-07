@@ -168,13 +168,18 @@ class _HourVault:
 
 
 class HourlyMulti:
+    MODE = MODE_NAME                 # subclasses (bot/hourly_pro.py) keep their own account, state file and label
+    STATE_KEY = "HM_STATE_FILE"
+    BALANCE_KEY = "HM_PAPER_BALANCE"
+    LABEL = "Hourly ladder (paper)"
+
     def __init__(self, events=None):
         self._events = events or (lambda *a, **k: None)
         self.ex = PaperExchange(self._quiet)
-        self.ex.mode_name = lambda: MODE_NAME
-        self.vault = Vault(MODE_NAME)
+        self.ex.mode_name = lambda: self.MODE
+        self.vault = Vault(self.MODE)
         self.ex.vault = _HourVault(self.vault)
-        self.ex.balance = config.HM_PAPER_BALANCE
+        self.ex.balance = getattr(config, self.BALANCE_KEY)
         self.markets = {}            # ticker -> Market, for everything held or bid on
         self.closes = {}             # ticker -> close time
         self.event_of = {}           # ticker -> event ticker (the hour)
@@ -197,7 +202,7 @@ class HourlyMulti:
             self.event("fill", text)
 
     def event(self, kind, text):
-        self._events(kind, f"Hourly ladder (paper): {text}")
+        self._events(kind, f"{self.LABEL}: {text}")
 
     def _save(self):
         st = {"balance": self.ex.balance, "buys": dict(self.buys), "hour_pnl": dict(self.hour_pnl),
@@ -206,11 +211,12 @@ class HourlyMulti:
                             for tk, p in self.ex.positions.items()
                             if p.shares["up"] > 0 or p.shares["down"] > 0}}
         try:
-            os.makedirs(os.path.dirname(config.HM_STATE_FILE), exist_ok=True)
-            tmp = config.HM_STATE_FILE + ".tmp"
+            path = getattr(config, self.STATE_KEY)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + ".tmp"
             with open(tmp, "w") as f:
                 json.dump(st, f)
-            os.replace(tmp, config.HM_STATE_FILE)
+            os.replace(tmp, path)
         except OSError:
             pass
 
@@ -219,13 +225,13 @@ class HourlyMulti:
         try:
             with open(config.TRADE_LOG, newline="") as f:
                 for r in csv.DictReader(f):
-                    if r.get("mode") == MODE_NAME:
+                    if r.get("mode") == self.MODE:
                         self.ex.settled.append({k: (float(v) if k in ("up", "down", "cost", "fees", "pnl", "balance")
                                                     else v) for k, v in r.items()})
         except (OSError, ValueError):
             pass
         try:
-            with open(config.HM_STATE_FILE) as f:
+            with open(getattr(config, self.STATE_KEY)) as f:
                 st = json.load(f)
         except (OSError, ValueError):
             return
