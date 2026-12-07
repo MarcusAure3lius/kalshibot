@@ -80,3 +80,13 @@ def test_every_stop_loss_becomes_10c_once(tmp_path, monkeypatch):
     config.load()
     assert config.STOP_LOSS == 0.15
     config.apply(config.DEFAULTS)
+
+
+def test_scalper_take_profit_moves_to_18c_once(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(config, "HISTORY_DIR", str(tmp_path / "h"))
+    monkeypatch.setattr(config, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    (tmp_path / "settings.json").write_text(json.dumps(dict(config.current(), ES_TAKE_PROFIT=0.22)))
+    config.load()
+    assert config.ES_TAKE_PROFIT == 0.18
+    config.apply(config.DEFAULTS)

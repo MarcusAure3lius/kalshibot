@@ -277,7 +277,7 @@ def _f(x):
 class Coin15Scalper(Coin15Fav):
     """Early Scalper for a 15-minute coin: early in the window, if a side has fallen to ES_MIN_PRICE-ES_MAX_PRICE
     (25-30¢), rest a bid on it; once bought, rest a bid on the OTHER side that closes the pair when the bought
-    side is worth ES_TAKE_PROFIT (22¢) more than it cost. No stop loss of any kind: if the bounce never comes it
+    side is worth ES_TAKE_PROFIT (18¢) more than it cost. No stop loss of any kind: if the bounce never comes it
     is held to settlement. Shares the Early Scalper numbers with the BTC setup. Off to start, paper by default."""
     SUFFIX = " Scalper"
 

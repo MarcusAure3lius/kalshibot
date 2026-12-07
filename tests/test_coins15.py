@@ -324,7 +324,7 @@ def _scalp():
 def test_scalper_defaults_off_paper_and_22c():
     for c in ("ETH", "SOL", "XRP"):
         assert config.DEFAULTS[f"ENABLE_{c}15S"] is False and config.DEFAULTS[f"{c}15S_PAPER"] is True
-    assert config.DEFAULTS["ES_TAKE_PROFIT"] == 0.22
+    assert config.DEFAULTS["ES_TAKE_PROFIT"] == 0.18
 
 
 def test_pick_scalp_only_early_and_cheap():
