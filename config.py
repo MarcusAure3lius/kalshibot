@@ -193,8 +193,8 @@ FIELDS = [
     ("C15_CONFIRM_S", 3, "15-min coins: price must stay in range for (s)", "", "15-min coins"),
     ("C15_WAIT_S", 20, "15-min coins: cancel an unfilled bid after (s)", "It may bid again while the setup still holds.", "15-min coins"),
     ("C15_POLL_S", 3, "15-min coins: seconds between checks", "", "15-min coins"),
-    ("C15_STOP_LOSS", 0.25, "15-min coins: stop loss (¢ below your entry, 0 = off)", "If the favorite falls this far under what you paid, the bot sells out at the next price available, even if the price jumped past the stop. Use 0.18 for 18¢.", "15-min coins"),
-    ("ETH15_STOP_LOSS", 0.16, "Ethereum 15-min: stop loss (¢ below your entry, 0 = use the shared one above)", "ETH's own stop. Overrides the shared 15-min stop for ETH only. 0.16 = 16¢.", "15-min coins"),
+    ("C15_STOP_LOSS", 0.10, "15-min coins: stop loss (¢ below your entry, 0 = off)", "If the favorite falls this far under what you paid, the bot sells out at the next price available, even if the price jumped past the stop. Use 0.18 for 18¢.", "15-min coins"),
+    ("ETH15_STOP_LOSS", 0.10, "Ethereum 15-min: stop loss (¢ below your entry, 0 = use the shared one above)", "ETH's own stop. Overrides the shared 15-min stop for ETH only. 0.10 = 10¢.", "15-min coins"),
     ("ENABLE_ETH15S", False, "Ethereum 15-min Early Scalper", "New and untested. Early in the 15-minute window, when a side has fallen to 25-30¢, buys it and sells once it is up 22¢ (Early Scalper numbers above). No stop loss: held to the end if the bounce never comes. Off to start; paper money.", "15-min coins"),
     ("ETH15S_PAPER", True, "Ethereum 15-min Early Scalper: paper money", "On (default): pretend money. Off: real orders while the bot is Started in live/demo.", "15-min coins"),
     ("ENABLE_SOL15S", False, "Solana 15-min Early Scalper", "New and untested. Early in the 15-minute window, when a side has fallen to 25-30¢, buys it and sells once it is up 22¢ (Early Scalper numbers above). No stop loss: held to the end if the bounce never comes. Off to start; paper money.", "15-min coins"),
@@ -263,7 +263,7 @@ FIELDS = [
     ("TP_PRICE", 0.99, "Take profit: close any position when its side reaches ($)", "Every setup, paper or real: right after a buy it rests a bid on the other side at 1 minus this (a 1¢ bid at 0.99), so the position closes the moment its side is worth this. That pairs the position, locking the profit, with no fee. 0 = off.", "Exits"),
     ("TAKE_PROFIT", 0.10, "Take profit at (+$ per contract)", "The 15-minute setups also lock in at least this much profit per contract when the math beats the 99¢ close above.", "Exits"),
     ("EXIT_MAKER_TP", True, "Take profit with a resting bid (no fee)", "Right after a buy, rests a bid on the other side at the price that locks in the take-profit, instead of paying the ask once it's reached. Makers pay no fee and no spread, about 2¢ a contract saved. Stop-loss, trailing and time stops still buy at the ask.", "Exits"),
-    ("STOP_LOSS", 0.12, "Stop loss at (-$ per contract)", "", "Exits"),
+    ("STOP_LOSS", 0.10, "Stop loss at (-$ per contract)", "", "Exits"),
     ("TRAIL_STOP", 0.06, "Trailing stop ($, 0 = off)", "After a gain of at least this much, exit if it gives back this much from its best.", "Exits"),
     ("TIME_STOP_S", 240, "Time stop (s, 0 = off)", "Close a momentum trade that still isn't in profit after this long.", "Exits"),
     ("HARD_STOP_PRICE", 0.05, "Hard stop: sell if a position falls below ($, 0 = off)", "Works even with Manage exits off, for every setup, up to the final seconds. 0.05 = the moment a side you hold is worth under 5¢, buy the other side at the ask to close it.", "Exits"),
@@ -416,6 +416,23 @@ def _migrate_c15_band():
         pass
 
 
+def _migrate_stops_10():
+    """Once (v85): every stop loss (BTC, 15-minute coins, ETH 15-minute) goes to 10c. Saving any setting froze
+    the old values in settings.json, so replace them once. Change them in Settings afterwards and they stay."""
+    marker = os.path.join(HISTORY_DIR, ".stops_v85")
+    if os.path.exists(marker):
+        return
+    globals().update({"STOP_LOSS": 0.10, "C15_STOP_LOSS": 0.10, "ETH15_STOP_LOSS": 0.10})
+    try:
+        if os.path.exists(SETTINGS_FILE):
+            save()
+        os.makedirs(HISTORY_DIR, exist_ok=True)
+        with open(marker, "w") as f:
+            f.write("All stop losses set to 10c once (v85).\n")
+    except OSError:
+        pass
+
+
 def _migrate_es_tp():
     """Once (v84): the Early Scalper take-profit moves from 15c to 22c. Saving any setting froze the old
     value in settings.json, so replace it once. Change it in Settings afterwards and it stays changed."""
@@ -443,6 +460,7 @@ def load():
     _migrate_coins_real()
     _migrate_c15_band()
     _migrate_es_tp()
+    _migrate_stops_10()
 
 
 def schema():

@@ -162,7 +162,7 @@ def _held_real(b, live, k):
 
 
 def test_stop_loss_default_is_25_cents():
-    assert config.DEFAULTS["C15_STOP_LOSS"] == 0.25
+    assert config.DEFAULTS["C15_STOP_LOSS"] == 0.10
 
 
 def test_real_stop_loss_sells_when_it_falls_18c_under_entry():
@@ -299,11 +299,11 @@ def test_stop_that_sold_a_winner_is_logged_as_cost():
 
 
 def test_eth_has_its_own_stop_loss_default_16():
-    assert config.DEFAULTS["ETH15_STOP_LOSS"] == 0.16
+    assert config.DEFAULTS["ETH15_STOP_LOSS"] == 0.10
     from bot.coins15 import Coins15
-    with cfg(**dict(BASE, C15_STOP_LOSS=0.25, ETH15_STOP_LOSS=0.16)):
+    with cfg(**dict(BASE, C15_STOP_LOSS=0.25, ETH15_STOP_LOSS=0.10)):
         stops = {b.coin.split()[0]: b._stop() for b in Coins15(lambda *a, **k: None).bots}
-    assert stops == {"ETH": 0.16, "SOL": 0.25, "XRP": 0.25}
+    assert stops == {"ETH": 0.10, "SOL": 0.25, "XRP": 0.25}
 
 
 # ---------------- 15-minute Early Scalper ----------------

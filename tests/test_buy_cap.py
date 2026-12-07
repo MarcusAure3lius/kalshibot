@@ -58,10 +58,25 @@ def test_old_saved_15m_band_is_replaced_once_by_the_new_one(tmp_path, monkeypatc
     (tmp_path / "settings.json").write_text(json.dumps(dict(config.current(), C15_MIN_PRICE=0.95, C15_MAX_PRICE=0.99,
                                                               C15_STOP_LOSS=0.18, ETH_PAPER=True)))
     config.load()
-    assert (config.C15_MIN_PRICE, config.C15_MAX_PRICE, config.C15_STOP_LOSS) == (0.75, 0.85, 0.25)
+    assert (config.C15_MIN_PRICE, config.C15_MAX_PRICE, config.C15_STOP_LOSS) == (0.75, 0.85, 0.10)   # v79 sets 0.25, then v85 sets every stop to 10c
     assert json.load(open(config.SETTINGS_FILE))["C15_MIN_PRICE"] == 0.75         # saved too, so it sticks
     config.C15_MIN_PRICE = 0.9                                                     # the person changes it later...
     config.save()
     config.load()
     assert config.C15_MIN_PRICE == 0.9                                             # ...and it is left alone
     config.apply(config.DEFAULTS)                                                  # leave no trace for other tests
+
+
+def test_every_stop_loss_becomes_10c_once(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(config, "HISTORY_DIR", str(tmp_path / "h"))
+    monkeypatch.setattr(config, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    (tmp_path / "settings.json").write_text(json.dumps(dict(config.current(), STOP_LOSS=0.12, C15_STOP_LOSS=0.25,
+                                                              ETH15_STOP_LOSS=0.16)))
+    config.load()
+    assert (config.STOP_LOSS, config.C15_STOP_LOSS, config.ETH15_STOP_LOSS) == (0.10, 0.10, 0.10)
+    config.STOP_LOSS = 0.15                                                        # changed later: left alone
+    config.save()
+    config.load()
+    assert config.STOP_LOSS == 0.15
+    config.apply(config.DEFAULTS)
