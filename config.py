@@ -119,6 +119,7 @@ FIELDS = [
     ("MIDFAV_MIN_PRICE", 0.70, "Mid Entry: lowest price ($)", "", "Entries"),
     ("MIDFAV_MAX_PRICE", 0.80, "Mid Entry: highest price ($)", "Never pays more than this, even when following a rising bid.", "Entries"),
     ("MIDFAV_CONFIRM_S", 7, "Mid Entry: price must stay in range for (s)", "If the price leaves the range, the count starts over and any waiting bid is canceled.", "Entries"),
+    ("MAX_BUY_PRICE", 0.95, "Never buy at or above this price ($, 0 = off)", "Applies to every setup's entries, paper and real. A buy that would fill at this price or higher is refused. Exits, take-profit bids and the ladder lock are not affected. Note the 15-min coins only enter at 95-99¢, so they cannot trade while this is on.", "Entries"),
     ("ONE_CONTRACT_ONLY", True, "Every entry buys 1 contract only", "On: no setup ever buys more than one contract at a time, whatever its size settings say. Off: each setup uses its own sizing.", "Entries"),
     ("MIDFAV_CONTRACTS", 1, "Mid Entry: contracts per trade", "Used only when the percent below is 0.", "Entries"),
     ("MIDFAV_SIZE_PCT", 0.0, "Mid Entry: risk this share of the account per trade", "0 = use the fixed contract count above. 0.15 = spend up to 15% of the account on each mid-favorite trade (still capped by the per-window limit). Bigger size, bigger swings.", "Entries"),

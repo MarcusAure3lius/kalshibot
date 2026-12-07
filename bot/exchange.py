@@ -2,6 +2,7 @@
 PaperExchange: simulated money, fills simulated against Kalshi's real book and real trades.
 KalshiExchange: real orders on Kalshi's demo or live exchange."""
 import csv
+import dataclasses
 import itertools
 import math
 import os
@@ -12,6 +13,25 @@ import config
 from bot.vault import Vault
 from bot.kalshi import (KalshiError, fill_count, fill_price, fill_side, fnum, friendly,
                         is_ours, new_client_id)
+
+
+def entry_cap(strategy):
+    """Highest price an entry may fill at, or None when this order is an exit/hedge or the cap is off."""
+    cap = float(getattr(config, "MAX_BUY_PRICE", 0) or 0)
+    if cap <= 0 or strategy.startswith("exit") or strategy == "ladder-lock":
+        return None
+    return cap
+
+
+def _capped(order):
+    """Entry takers may still fill below the cap, never at or above it; None if the cheapest level is already there."""
+    cap = entry_cap(order.strategy)
+    if cap is None or order.limit < cap - 1e-9:
+        return order
+    top = round(cap - 0.01, 4)
+    if top <= 0:
+        return None
+    return dataclasses.replace(order, limit=top)
 
 
 class Position:
@@ -90,6 +110,9 @@ class PaperExchange:
 
     # ---------- taker ----------
     async def buy_taker(self, mkt, order, book):
+        order = _capped(order)
+        if order is None:
+            return 0
         left = order.shares
         for price, size in book.ask_levels():
             if price > order.limit + 1e-9 or left <= 0:
@@ -105,6 +128,9 @@ class PaperExchange:
     # ---------- maker ----------
     async def place_bid(self, mkt, side, price, shares, strategy="maker", reason="maker bid", ttl=None, now=None):
         """`now` is the engine's clock, so backtests replaying old data can fill bids from old trades."""
+        cap = entry_cap(strategy)
+        if cap is not None and price >= cap - 1e-9:
+            return None
         oid = next(self._ids)
         self.orders[oid] = dict(mkt=mkt, side=side, price=price, left=shares,
                                 placed=now if now is not None else time.time(),
@@ -332,6 +358,9 @@ class KalshiExchange(PaperExchange):
     async def buy_taker(self, mkt, order, book):
         if time.time() < self.paused_until:
             return 0
+        order = _capped(order)
+        if order is None:
+            return 0
         self.markets[mkt.ticker] = mkt
         count = int(order.shares)
         if count < 1:
@@ -359,6 +388,9 @@ class KalshiExchange(PaperExchange):
         if time.time() < self.paused_until:
             return None
         self.markets[mkt.ticker] = mkt
+        cap = entry_cap(strategy)
+        if cap is not None and price >= cap - 1e-9:
+            return None
         count = int(shares)
         if count < 1 or not mkt.on_grid(price):
             return None

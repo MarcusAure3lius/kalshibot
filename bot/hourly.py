@@ -286,6 +286,8 @@ class HourlyPaper:
         self.markets[mk.ticker], self.closes[mk.ticker] = mk, mk.close
         self.ex.fill_reason = "hourly favorite"
         oid = await self.ex.place_bid(mk, side, px, n, strategy="hourly", reason="hourly favorite", now=now)
+        if oid is None:
+            return
         self.pending = {"oid": oid, "ticker": mk.ticker, "side": side, "price": px, "placed": now,
                         "event": m["event_ticker"], "base": self.ex.pos(mk).shares[side]}
         self.event("signal", f"bid {n} {'Yes' if side == 'up' else 'No'} on {_label(m)} at {px * 100:.0f}¢ "

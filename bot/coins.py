@@ -273,6 +273,8 @@ class CoinFav:
         self._labels[mk.ticker] = _label(m)
         ex.fill_reason = f"{self.coin} favorite"
         oid = await ex.place_bid(mk, side, px, n, strategy=self.mode_tag, reason=f"{self.coin} favorite", now=now)
+        if oid is None:
+            return
         self.pending = {"oid": oid, "ticker": mk.ticker, "side": side, "price": px, "placed": now,
                         "event": m["event_ticker"], "base": ex.pos(mk).shares[side]}
         self.event("signal", f"bid {n} {'Yes' if side == 'up' else 'No'} on {_label(m)} at {px * 100:.0f}¢ "

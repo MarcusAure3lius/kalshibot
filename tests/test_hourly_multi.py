@@ -9,7 +9,7 @@ from hourly_fixtures import FakeKalshi, mk, CLOSE, ISO               # noqa: E40
 from bot.fees import FeeSchedule                                 # noqa: E402
 from bot import hourly_multi as hm                               # noqa: E402
 
-BASE = dict(ENABLE_HOURLY_MULTI=True, HM_PAPER_BALANCE=100.0, HM_HIGH_ON=True, HM_HIGH_START_MIN=10,
+BASE = dict(MAX_BUY_PRICE=0, ENABLE_HOURLY_MULTI=True, HM_PAPER_BALANCE=100.0, HM_HIGH_ON=True, HM_HIGH_START_MIN=10,
             HM_HIGH_MIN=0.90, HM_HIGH_MAX=0.97, HM_HIGH_TARGET=0.94, HM_TOP_ON=False, HM_MID_ON=False,
             HM_END_S=60, HM_GAP_S=60, HM_CONFIRM_S=5, HM_WAIT_S=30, HM_MAX_SPREAD=0.02, HM_MAX_DROP=0.03,
             HM_DROP_LOOKBACK_S=60, HM_MAX_BUYS=10, HM_HOUR_BUDGET_PCT=0.25, HM_CONTRACTS=1, HM_MIN_ONE=True,
