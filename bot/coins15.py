@@ -102,7 +102,7 @@ class Coin15Fav(CoinFav):
     def _stop(self):
         """This coin's stop loss: its own setting (ETH15_STOP_LOSS) when it has one and it is above 0,
         otherwise the shared 15-min coins setting."""
-        own = getattr(config, f"{self.coin.upper()}15_STOP_LOSS", None)
+        own = getattr(config, f"{self.coin.split()[0].upper()}15_STOP_LOSS", None)
         return own if own is not None and own > 0 else config.C15_STOP_LOSS
 
     def _stop_hit(self, m, side, pos):
