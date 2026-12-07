@@ -66,8 +66,10 @@ class ExitManager:
             key = (mkt.ticker, side)
             if now - self.last_try.get(key, 0) < 3:
                 continue
-            self.last_try[key] = now
             strat = entry_strategy(pos, side)
+            if strat == "scalper":
+                continue                                  # no stop of any kind: it sells at its take-profit or holds to the end
+            self.last_try[key] = now
             limit = min(0.99, round(ask + config.MAX_SLIPPAGE, 4))
             out.append(TakerOrder(f"exit-hard-stop:{strat or side}", other, float(open_n), limit, ask, 1 - ask,
                                   f"hard stop: {side} fell to {(1 - ask) * 100:.0f}¢"))
