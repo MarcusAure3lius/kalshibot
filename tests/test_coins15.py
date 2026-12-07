@@ -169,7 +169,7 @@ def test_real_stop_loss_sells_when_it_falls_18c_under_entry():
     b, ev = _eth()
     live = StopLive()
     b.bot = types.SimpleNamespace(ex=live, trading=True)
-    with cfg(**dict(BASE, C15_STOP_LOSS=0.18)):
+    with cfg(**dict(BASE, ETH15_STOP_LOSS=0, C15_STOP_LOSS=0.18)):
         k = FakeKalshi([mk(0.96, 0.97)])
         _held_real(b, live, k)
         k.markets = [mk(0.80, 0.81)]                                 # 16c down: still holding
@@ -187,7 +187,7 @@ def test_stop_loss_fills_at_next_price_when_the_market_gaps_past_it():
     b, ev = _eth()
     live = StopLive()
     b.bot = types.SimpleNamespace(ex=live, trading=True)
-    with cfg(**dict(BASE, C15_STOP_LOSS=0.18)):
+    with cfg(**dict(BASE, ETH15_STOP_LOSS=0, C15_STOP_LOSS=0.18)):
         k = FakeKalshi([mk(0.96, 0.97)])
         _held_real(b, live, k)
         k.markets = [mk(0.40, 0.45)]                                 # jumped straight past the stop
@@ -199,7 +199,7 @@ def test_stop_loss_off_when_zero():
     b, ev = _eth()
     live = StopLive()
     b.bot = types.SimpleNamespace(ex=live, trading=True)
-    with cfg(**dict(BASE, C15_STOP_LOSS=0)):
+    with cfg(**dict(BASE, ETH15_STOP_LOSS=0, C15_STOP_LOSS=0)):
         k = FakeKalshi([mk(0.96, 0.97)])
         _held_real(b, live, k)
         k.markets = [mk(0.30, 0.35)]
@@ -210,7 +210,7 @@ def test_stop_loss_off_when_zero():
 def test_paper_stop_loss_closes_the_position():
     from bot.kalshi import parse_market
     b, ev = _eth()
-    with cfg(**dict(BASE, C15_STOP_LOSS=0.18)):
+    with cfg(**dict(BASE, ETH15_STOP_LOSS=0, C15_STOP_LOSS=0.18)):
         k = FakeKalshi([mk(0.96, 0.97)])
         m = parse_market(k.markets[0], FeeSchedule())
         b.markets[m.ticker], b.closes[m.ticker] = m, m.close
@@ -266,7 +266,7 @@ def _stopped_paper(winner, stop=0.18):
     import csv, os
     from bot.kalshi import parse_market
     b, ev = _eth()
-    with cfg(**dict(BASE, C15_STOP_LOSS=stop)):
+    with cfg(**dict(BASE, ETH15_STOP_LOSS=0, C15_STOP_LOSS=stop)):
         k = FakeKalshi([mk(0.96, 0.97)])
         m = parse_market(k.markets[0], FeeSchedule())
         b.markets[m.ticker], b.closes[m.ticker] = m, m.close
@@ -296,3 +296,11 @@ def test_stop_that_sold_a_winner_is_logged_as_cost():
     from bot import stoplog
     s = stoplog.summary()
     assert s["stops"] == 1 and s["cost"] == 1 and s["net"] < 0
+
+
+def test_eth_has_its_own_stop_loss_default_16():
+    assert config.DEFAULTS["ETH15_STOP_LOSS"] == 0.16
+    from bot.coins15 import Coins15
+    with cfg(**dict(BASE, C15_STOP_LOSS=0.25, ETH15_STOP_LOSS=0.16)):
+        stops = {b.coin.split()[0]: b._stop() for b in Coins15(lambda *a, **k: None).bots}
+    assert stops == {"ETH": 0.16, "SOL": 0.25, "XRP": 0.25}
