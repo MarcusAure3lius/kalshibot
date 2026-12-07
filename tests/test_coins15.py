@@ -66,7 +66,7 @@ def test_defaults_are_off_and_real_money():
     for c in ("ETH", "SOL", "XRP"):
         assert config.DEFAULTS[f"ENABLE_{c}15"] is False
         assert config.DEFAULTS[f"{c}15_PAPER"] is False
-    assert config.DEFAULTS["C15_MIN_PRICE"] == 0.80 and config.DEFAULTS["C15_MAX_PRICE"] == 0.85
+    assert config.DEFAULTS["C15_MIN_PRICE"] == 0.75 and config.DEFAULTS["C15_MAX_PRICE"] == 0.85
 
 
 def test_pick_only_heavy_favorite_in_the_entry_window():
