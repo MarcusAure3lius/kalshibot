@@ -49,10 +49,12 @@ def pick15(markets, seconds_left, lo, hi, max_spread, start_s, end_s):
 
 
 class Coin15Fav(CoinFav):
+    SUFFIX = ""                                           # the scalper subclass adds " Scalper"
+
     def __init__(self, coin, series, events=None):
         self.coin15 = coin
         self._mkts_at, self._open_mkts = 0.0, []
-        super().__init__(f"{coin} 15m", series, events)   # "ETH 15m": the name on events and the card
+        super().__init__(f"{coin} 15m{self.SUFFIX}", series, events)   # "ETH 15m": the name on events and the card
 
     def _tag(self):
         return f"{self.coin15.lower()}15"
@@ -244,6 +246,127 @@ class Coin15Fav(CoinFav):
             self.view.update(status="no 15-minute market open", pick=None, checks=[], hour=None)
             return
         await super()._step_core(client, fees, now, live, can_place)
+
+
+def pick_scalp(markets, seconds_left, lo, hi, max_spread, min_left_s, max_left_s):
+    """The cheap side of the window's market if it has fallen into lo-hi early in the window with a tight
+    spread. Returns (market dict, side, bid, ask) or None. Takes the side closest to the middle of the band."""
+    if not (min_left_s <= seconds_left <= max_left_s):
+        return None
+    best, key = None, None
+    for m in markets:
+        yb, ya = _f(m.get("yes_bid_dollars")), _f(m.get("yes_ask_dollars"))
+        if yb is None or ya is None or ya >= 1 or ya <= 0:
+            continue
+        for side, bid, ask in (("up", yb, ya), ("down", round(1 - ya, 4), round(1 - yb, 4))):
+            if bid <= 0 or not (lo - 1e-9 <= ask <= hi + 1e-9) or ask - bid > max_spread + 1e-9:
+                continue
+            k = abs(ask - (lo + hi) / 2)
+            if key is None or k < key:
+                best, key = (m, side, bid, ask), k
+    return best
+
+
+def _f(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+class Coin15Scalper(Coin15Fav):
+    """Early Scalper for a 15-minute coin: early in the window, if a side has fallen to ES_MIN_PRICE-ES_MAX_PRICE
+    (25-30¢), rest a bid on it; once bought, rest a bid on the OTHER side that closes the pair when the bought
+    side is worth ES_TAKE_PROFIT (22¢) more than it cost. No stop loss of any kind: if the bounce never comes it
+    is held to settlement. Shares the Early Scalper numbers with the BTC setup. Off to start, paper by default."""
+    SUFFIX = " Scalper"
+
+    def _tag(self):
+        return f"{self.coin15.lower()}15s"
+
+    def _name(self):
+        return f"{self.coin15} 15m Scalper"
+
+    def enabled(self):
+        return bool(getattr(config, f"ENABLE_{self.coin15}15S", False))
+
+    def paper(self):
+        return bool(getattr(config, f"{self.coin15}15S_PAPER", True))
+
+    def target(self):
+        return (config.ES_MIN_PRICE + config.ES_MAX_PRICE) / 2
+
+    def _pick(self, ms, left):
+        return pick_scalp(ms, left, config.ES_MIN_PRICE, config.ES_MAX_PRICE, config.C15_MAX_SPREAD,
+                          config.ES_MIN_LEFT_S, config.WINDOW_SECONDS)
+
+    def _min_px(self):
+        return config.ES_MIN_PRICE
+
+    def _max_px(self):
+        return config.ES_MAX_PRICE
+
+    def _end_s(self):
+        return config.ES_MIN_LEFT_S                       # a bid not filled by then is canceled
+
+    # take-profit: its own target above what it paid, never a stop
+    def _tp_enabled(self):
+        return config.ES_TAKE_PROFIT > 0
+
+    def _tp_other_px(self, pos, side):
+        avg = pos.cost[side] / pos.shares[side] if pos.shares[side] > 1e-9 else 0.0
+        return round(1 - min(0.99, avg + config.ES_TAKE_PROFIT), 4)
+
+    def _tp_label(self):
+        return f"{int(round(config.ES_TAKE_PROFIT * 100))}¢ scalp take-profit"
+
+    def _stop_hit(self, m, side, pos):
+        return None                                       # no stop loss, ever
+
+    def _ask_of(self, m, side):
+        return _side_ask(m, side)                         # the cheap side is not the favorite
+
+    async def _manage_tp_paper(self, ex, ms, now):
+        await CoinFav._manage_tp_paper(self, ex, ms, now)
+
+    async def _manage_tp_real(self, live, now):
+        await CoinFav._manage_tp_real(self, live, now)
+
+    def _show(self, event, left, p, now):
+        lo, hi = config.ES_MIN_PRICE, config.ES_MAX_PRICE
+        early = config.ES_MIN_LEFT_S <= left <= config.WINDOW_SECONDS
+        checks = [{"label": f"At least {config.ES_MIN_LEFT_S // 60} min left", "ok": early,
+                   "val": f"{int(left) // 60}:{int(left) % 60:02d} left"},
+                  {"label": f"A side at {lo * 100:.0f}-{hi * 100:.0f}¢, tight spread", "ok": bool(p),
+                   "val": f"{'Up' if p[1] == 'up' else 'Down'} {p[3] * 100:.0f}¢" if p else "–"},
+                  {"label": "One trade per window", "ok": event not in self.entered, "val": ""}]
+        if p:
+            held = now - self.since.get((p[0]["ticker"], p[1]), now)
+            checks.append({"label": f"Holds for {self._confirm_s()}s", "ok": held >= self._confirm_s(),
+                           "val": f"{min(held, self._confirm_s()):.0f}s"})
+        resting = self.real or self.pending
+        status = ("bid resting" if resting else "bought this window" if event in self.entered
+                  else "watching" if p else "waiting for a side to fall" if early else "too late in the window")
+        self.view = {"status": status, "hour": event, "left": round(left), "checks": checks,
+                     "pick": {"strike": "", "side": p[1], "ask": p[3]} if p else None}
+
+    def state(self):
+        out = super().state()
+        out.update(key=f"{self.coin15.lower()}15s", band=[config.ES_MIN_PRICE, config.ES_MAX_PRICE],
+                   target=config.ES_TAKE_PROFIT)
+        return out
+
+
+class Coins15Scalp:
+    """Runs the ETH / SOL / XRP 15-minute Early Scalper bots together."""
+    def __init__(self, events=None):
+        self.bots = [Coin15Scalper(c, s, events) for c, s in COINS15]
+
+    async def run(self, client, fees):
+        await __import__("asyncio").gather(*(b.run(client, fees) for b in self.bots))
+
+    def state(self):
+        return [b.state() for b in self.bots]
 
 
 class Coins15:

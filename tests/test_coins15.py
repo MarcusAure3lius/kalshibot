@@ -304,3 +304,65 @@ def test_eth_has_its_own_stop_loss_default_16():
     with cfg(**dict(BASE, C15_STOP_LOSS=0.25, ETH15_STOP_LOSS=0.16)):
         stops = {b.coin.split()[0]: b._stop() for b in Coins15(lambda *a, **k: None).bots}
     assert stops == {"ETH": 0.16, "SOL": 0.25, "XRP": 0.25}
+
+
+# ---------------- 15-minute Early Scalper ----------------
+SBASE = dict(BASE, ENABLE_ETH15S=True, ES_MIN_PRICE=0.25, ES_MAX_PRICE=0.30, ES_MIN_LEFT_S=720, ES_TAKE_PROFIT=0.22,
+             TP_PRICE=0.99, C15_CONFIRM_S=0)
+
+
+def _scalp():
+    d = tempfile.mkdtemp()
+    config.HISTORY_DIR = d
+    config.TRADE_LOG = os.path.join(d, "trades.csv")
+    ev = []
+    b = coins15.Coin15Scalper("ETH", "KXETH15M", lambda k, t, **kw: ev.append((k, t)))
+    b.state_file = os.path.join(d, "eth15s.json")
+    return b, ev
+
+
+def test_scalper_defaults_off_paper_and_22c():
+    for c in ("ETH", "SOL", "XRP"):
+        assert config.DEFAULTS[f"ENABLE_{c}15S"] is False and config.DEFAULTS[f"{c}15S_PAPER"] is True
+    assert config.DEFAULTS["ES_TAKE_PROFIT"] == 0.22
+
+
+def test_pick_scalp_only_early_and_cheap():
+    pk = coins15.pick_scalp
+    assert pk([mk(0.27, 0.29)], 800, 0.25, 0.30, 0.03, 720, 900)[1] == "up"
+    assert pk([mk(0.71, 0.73)], 800, 0.25, 0.30, 0.03, 720, 900)[1] == "down"      # Down side is 27-29c
+    assert pk([mk(0.27, 0.29)], 600, 0.25, 0.30, 0.03, 720, 900) is None           # too late in the window
+    assert pk([mk(0.14, 0.16)], 800, 0.25, 0.30, 0.03, 720, 900) is None           # crashed past the band
+    assert pk([mk(0.50, 0.52)], 800, 0.25, 0.30, 0.03, 720, 900) is None
+    assert pk([mk(0.20, 0.29)], 800, 0.25, 0.30, 0.03, 720, 900) is None           # wide spread
+
+
+def test_scalper_buys_cheap_side_sells_at_plus_22_and_never_stops_out():
+    b, ev = _scalp()
+    with cfg(**SBASE):
+        assert b.enabled() and b.paper()
+        k = FakeKalshi([mk(0.27, 0.29)])
+        asyncio.run(b.step(k, FeeSchedule(), _T(800)))
+        assert b.pending is not None and b.pending["side"] == "up" and abs(b.pending["price"] - 0.28) < 1e-9
+        k.markets = [mk(0.26, 0.28)]                                             # ask comes to the bid: fills
+        asyncio.run(b.step(k, FeeSchedule(), _T(795)))
+        assert EV in b.entered and b.pending is None
+        asyncio.run(b.step(k, FeeSchedule(), _T(790)))
+        tp = list(b.tp.values())
+        assert len(tp) == 1 and tp[0]["price"] == 0.5                            # other side bid: 1 - (0.28 + 0.22)
+        k.markets = [mk(0.03, 0.05)]                                             # crashes: no stop loss
+        asyncio.run(b.step(k, FeeSchedule(), _T(500)))
+        pos = b.ex.pos(b.markets[EV + "-45"])
+        assert pos.shares["down"] == 0 and pos.shares["up"] == 1
+        k.markets = [mk(0.51, 0.53)]                                             # bounce: Down ask 0.49 <= 0.50 fills the TP
+        asyncio.run(b.step(k, FeeSchedule(), _T(400)))
+        pos = b.ex.pos(b.markets[EV + "-45"])
+        assert pos.shares["down"] == 1                                           # paired: profit locked
+        assert k.writes == 0
+
+
+def test_scalper_state_key_and_target():
+    b, _ = _scalp()
+    with cfg(**SBASE):
+        st = b.state()
+        assert st["key"] == "eth15s" and st["target"] == 0.22 and st["coin"] == "ETH 15m Scalper"

@@ -138,7 +138,7 @@ FIELDS = [
     ("ES_MAX_PRICE", 0.30, "Early Scalper: buy when a side is at or below ($)", "The trigger: a side that has fallen to this price.", "Entries"),
     ("ES_MIN_PRICE", 0.25, "Early Scalper: but not below ($)", "Skips a side that already crashed past the trigger, since cheap longshots lose more often than their price says.", "Entries"),
     ("ES_MIN_LEFT_S", 720, "Early Scalper: only with at least this many seconds left", "720 = 12 minutes left, so the first 3 minutes of the window. It ignores the 'no buys before minute' rule.", "Entries"),
-    ("ES_TAKE_PROFIT", 0.15, "Early Scalper: sell once it is up ($)", "0.15 = 15¢ above what it paid, as a resting order (no fee). Use 0.20 to wait for 20¢; it fills less often.", "Entries"),
+    ("ES_TAKE_PROFIT", 0.22, "Early Scalper: sell once it is up ($)", "0.22 = 22¢ above what it paid, as a resting order (no fee). Also used by the 15-minute coin Early Scalpers. Use 0.20-0.25: a bigger target fills less often.", "Entries"),
     ("FORCE_AT_LEFT_S", 120, "Late Backup: only inside this many seconds left", "120 = the last 2 minutes of the window.", "Entries"),
     ("FORCE_SIZE_PCT", 0.02, "Late Backup: size (fraction of account)", "0.02 = 2%. At least 1 contract.", "Entries"),
     ("FORCE_MIN_PRICE", 0.85, "Late Backup: lowest favorite price ($)", "Only buys a favorite priced at least this. 0.85 = 85¢.", "Entries"),
@@ -195,6 +195,12 @@ FIELDS = [
     ("C15_POLL_S", 3, "15-min coins: seconds between checks", "", "15-min coins"),
     ("C15_STOP_LOSS", 0.25, "15-min coins: stop loss (¢ below your entry, 0 = off)", "If the favorite falls this far under what you paid, the bot sells out at the next price available, even if the price jumped past the stop. Use 0.18 for 18¢.", "15-min coins"),
     ("ETH15_STOP_LOSS", 0.16, "Ethereum 15-min: stop loss (¢ below your entry, 0 = use the shared one above)", "ETH's own stop. Overrides the shared 15-min stop for ETH only. 0.16 = 16¢.", "15-min coins"),
+    ("ENABLE_ETH15S", False, "Ethereum 15-min Early Scalper", "New and untested. Early in the 15-minute window, when a side has fallen to 25-30¢, buys it and sells once it is up 22¢ (Early Scalper numbers above). No stop loss: held to the end if the bounce never comes. Off to start; paper money.", "15-min coins"),
+    ("ETH15S_PAPER", True, "Ethereum 15-min Early Scalper: paper money", "On (default): pretend money. Off: real orders while the bot is Started in live/demo.", "15-min coins"),
+    ("ENABLE_SOL15S", False, "Solana 15-min Early Scalper", "New and untested. Early in the 15-minute window, when a side has fallen to 25-30¢, buys it and sells once it is up 22¢ (Early Scalper numbers above). No stop loss: held to the end if the bounce never comes. Off to start; paper money.", "15-min coins"),
+    ("SOL15S_PAPER", True, "Solana 15-min Early Scalper: paper money", "On (default): pretend money. Off: real orders while the bot is Started in live/demo.", "15-min coins"),
+    ("ENABLE_XRP15S", False, "XRP 15-min Early Scalper", "New and untested. Early in the 15-minute window, when a side has fallen to 25-30¢, buys it and sells once it is up 22¢ (Early Scalper numbers above). No stop loss: held to the end if the bounce never comes. Off to start; paper money.", "15-min coins"),
+    ("XRP15S_PAPER", True, "XRP 15-min Early Scalper: paper money", "On (default): pretend money. Off: real orders while the bot is Started in live/demo.", "15-min coins"),
     ("C15_PAPER_BALANCE", 100.0, "15-min coins: paper starting balance each ($)", "Used only in paper.", "15-min coins"),
 
     # ---- BTC 1hr Pro: model-checked late favorite on Kalshi's hourly BTC ladder, paper money only (bot/hourly_pro.py)
@@ -410,6 +416,23 @@ def _migrate_c15_band():
         pass
 
 
+def _migrate_es_tp():
+    """Once (v84): the Early Scalper take-profit moves from 15c to 22c. Saving any setting froze the old
+    value in settings.json, so replace it once. Change it in Settings afterwards and it stays changed."""
+    marker = os.path.join(HISTORY_DIR, ".es_tp_v84")
+    if os.path.exists(marker):
+        return
+    globals()["ES_TAKE_PROFIT"] = 0.22
+    try:
+        if os.path.exists(SETTINGS_FILE):
+            save()
+        os.makedirs(HISTORY_DIR, exist_ok=True)
+        with open(marker, "w") as f:
+            f.write("Early Scalper take-profit set to 22c once (v84).\n")
+    except OSError:
+        pass
+
+
 def load():
     apply(DEFAULTS)
     if os.path.exists(SETTINGS_FILE):
@@ -419,6 +442,7 @@ def load():
             print(f"[config] settings.json unreadable, using defaults: {e}")
     _migrate_coins_real()
     _migrate_c15_band()
+    _migrate_es_tp()
 
 
 def schema():

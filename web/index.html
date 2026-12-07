@@ -913,7 +913,8 @@ async function loadSettings(){ settings = await fetch("/api/settings").then(r =>
 const PICKS = [["scalper", "Early Scalper", "ENABLE_SCALPER"], ["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late Entry", "ENABLE_LATE_FAV"],
                ["midfav", "Mid Entry", "ENABLE_MIDFAV"], ["forced", "Late Backup", "ENABLE_FORCED"],
                ["eth", "ETH 1hr", "ENABLE_ETH"], ["sol", "SOL 1hr", "ENABLE_SOL"], ["xrp", "XRP 1hr", "ENABLE_XRP"],
-               ["hpro", "BTC 1hr Pro", "ENABLE_HOURLY_PRO"], ["eth15", "ETH 15m", "ENABLE_ETH15"], ["sol15", "SOL 15m", "ENABLE_SOL15"], ["xrp15", "XRP 15m", "ENABLE_XRP15"]];
+               ["hpro", "BTC 1hr Pro", "ENABLE_HOURLY_PRO"], ["eth15", "ETH 15m", "ENABLE_ETH15"], ["sol15", "SOL 15m", "ENABLE_SOL15"], ["xrp15", "XRP 15m", "ENABLE_XRP15"],
+               ["eth15s", "ETH 15m Scalper", "ENABLE_ETH15S"], ["sol15s", "SOL 15m Scalper", "ENABLE_SOL15S"], ["xrp15s", "XRP 15m Scalper", "ENABLE_XRP15S"]];
 const isPicked = key => { const p = PICKS.find(x => x[0] === key); return !!(p && settings && settings.values[p[2]]); };
 function renderPicks(){
   if (!settings) return;
@@ -1544,7 +1545,7 @@ $("setups").addEventListener("click", async e => {
   if (settings) settings.values = r.values;
   const bc = btcKey && (S.setups || []).find(x => x.key === btcKey); if (bc) bc.paper = v === "paper";
   const c = (S.coins || []).find(x => x.coin === coin); if (c) c.real_setting = v === "real";
-  const c15 = (S.coins15 || []).find(x => x.key === coin.toLowerCase()); if (c15) c15.real_setting = v === "real";
+  const c15 = (S.coins15 || []).concat(S.coins15s || []).find(x => x.key === coin.toLowerCase()); if (c15) c15.real_setting = v === "real";
   renderSetups(); buildSettings && buildSettings();
 });
 $("setups").addEventListener("input", e => {
@@ -1626,6 +1627,22 @@ function renderSetups(){
       <div class="coin-ctl" data-coin="${base}15">
         <span class="coin-money"><button data-f="money" data-v="paper" class="${!real ? "sel" : ""}">PAPER</button><button data-f="money" data-v="real" class="${real ? "sel" : ""}">REAL</button></span>
         <span class="mut">bids favorites at ${band}</span>
+      </div>
+    </div>`;
+  }
+  for (const c of (S.coins15s || [])) {              // ETH / SOL / XRP 15-minute Early Scalper
+    const key = c.key, base = key.replace("15s", "").toUpperCase();
+    const picked = isPicked(key), real = !!c.real_setting, live = c.paper === false;
+    const st = !picked ? "off" : c.status === "bid resting" ? "pending" : c.status === "bought this window" ? "in" : c.pick ? "watching" : "closed";
+    const tag = c.pick ? ` <span class="${c.pick.side === "up" ? "pos" : "neg"}">${c.pick.side.toUpperCase()} ${Math.round(c.pick.ask * 100)}¢</span>` : "";
+    const why = !picked ? "turned off" : `${c.status} · ${live ? "real money" : real ? "real money once Started in live" : "paper money"} · sells +${Math.round((c.target || 0) * 100)}¢${c.trades ? ` · ${c.trades} trades, ${c.pnl >= 0 ? "+" : "−"}${money(Math.abs(c.pnl))}` : ""}`;
+    const fx = setupFx("c15s:" + key, c.checks, st);
+    html += `<div class="setup${picked ? " picked" : ""}${fx[0]}"${fx[1]} data-state="${st}">
+      <h5>${esc(base)} 15m Scalper${tag}<span class="st">${label[st]}</span></h5>
+      <div class="why">${esc(why)}</div>
+      <ul>${(c.checks || []).map(k => `<li class="${k.ok ? "ok" : "no"}"><i>${k.ok ? "✓" : "·"}</i>${esc(k.label)}<span>${esc(k.val)}</span></li>`).join("")}</ul>
+      <div class="coin-ctl" data-coin="${base}15S">
+        <span class="coin-money"><button data-f="money" data-v="paper" class="${!real ? "sel" : ""}">PAPER</button><button data-f="money" data-v="real" class="${real ? "sel" : ""}">REAL</button></span>
       </div>
     </div>`;
   }

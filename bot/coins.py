@@ -292,14 +292,14 @@ class CoinFav:
             self.seen.add(t.get("trade_id"))
             ex.on_trade(t)
         m = next((x for x in ms if x["ticker"] == pe["ticker"]), None)
-        sp = side_prices(m) if m else None
-        if m and sp and sp[0] == pe["side"] and sp[2] <= pe["price"] + 1e-9:
-            ex.cross_fill(pe["oid"], types.SimpleNamespace(best_ask=sp[2], ask_levels=lambda: [(sp[2], 1e9)]))
+        a = self._ask_of(m, pe["side"]) if m else None
+        if a is not None and a <= pe["price"] + 1e-9:
+            ex.cross_fill(pe["oid"], types.SimpleNamespace(best_ask=a, ask_levels=lambda: [(a, 1e9)]))
         mk = self.markets[pe["ticker"]]
         if ex.pos(mk).shares[pe["side"]] - pe["base"] >= 1:
             self.entered.add(pe["event"])
         gone = pe["oid"] not in ex.orders
-        in_band = sp and sp[0] == pe["side"] and self._min_px() - 0.02 <= sp[2] <= self._max_px() + 0.02
+        in_band = a is not None and self._min_px() - 0.02 <= a <= self._max_px() + 0.02
         if gone or not in_band or now - pe["placed"] >= self._wait_s() or mk.close - now < self._end_s():
             why = "filled" if gone else "price left the range" if not in_band else "not filled in time"
             await self._cancel_pending(ex, why)
@@ -315,10 +315,24 @@ class CoinFav:
             self.event("info", f"bid at {pe['price'] * 100:.0f}¢ canceled ({why})")
 
     # ---- 99¢ take-profit on a held position ----
+    def _ask_of(self, m, side):
+        """The ask of `side` when it is the favorite (the favorite setups only hold the favorite), else None."""
+        sp = side_prices(m)
+        return sp[2] if sp and sp[0] == side else None
+
+    def _tp_enabled(self):
+        return config.TP_PRICE > 0
+
+    def _tp_other_px(self, pos, side):
+        """Price of the resting bid on the OTHER side that closes this lot (its side worth TP_PRICE)."""
+        return round(1 - config.TP_PRICE, 4)
+
+    def _tp_label(self):
+        return f"{int(config.TP_PRICE * 100)}¢ take-profit"
+
     async def _manage_tp_paper(self, ex, ms, now):
-        if config.TP_PRICE <= 0:
+        if not self._tp_enabled():
             return
-        pxw = round(1 - config.TP_PRICE, 4)
         for tk, pos in list(ex.positions.items()):
             up, dn = pos.shares["up"], pos.shares["down"]
             side = "up" if up - dn > 1e-9 else "down" if dn - up > 1e-9 else None
@@ -341,18 +355,17 @@ class CoinFav:
                 self.tp.pop(tk, None)
                 cur = None
             if not cur:
-                p = mk.floor_price(pxw)
+                p = mk.floor_price(self._tp_other_px(pos, side))
                 if p >= 0.001:
-                    ex.fill_reason = f"{int(config.TP_PRICE * 100)}¢ take-profit"
+                    ex.fill_reason = self._tp_label()
                     oid = await ex.place_bid(mk, other, p, int(abs(up - dn) + 1e-9),
                                              strategy=f"exit-take-profit:{self.mode_tag}", reason="take-profit", now=now)
                     self.tp[tk] = {"oid": oid, "price": p}
             self._save()
 
     async def _manage_tp_real(self, live, now):
-        if config.TP_PRICE <= 0:
+        if not self._tp_enabled():
             return
-        pxw = round(1 - config.TP_PRICE, 4)
         for tk, (mk, side, event) in list(self.real_hold.items()):
             if now >= getattr(mk, "close", 0):
                 continue
@@ -372,7 +385,7 @@ class CoinFav:
                     self.real_tp.pop(tk, None)
                 continue
             if not cur:
-                p = mk.floor_price(pxw)
+                p = mk.floor_price(self._tp_other_px(pos, side))
                 if p >= 0.001:
                     oid = await live.place_bid(mk, other, p, open_n, strategy=f"exit-take-profit:{self.mode_tag}",
                                                reason="take-profit", ttl=max(60, int(mk.close - now)), now=now)
@@ -428,9 +441,9 @@ class CoinFav:
             self.entered.add(pe["event"])
             self.real_hold[pe["ticker"]] = (mk, pe["side"], pe["event"])
         m = next((x for x in ms if x["ticker"] == pe["ticker"]), None)
-        sp = side_prices(m) if m else None
+        a = self._ask_of(m, pe["side"]) if m else None
         gone = pe["oid"] not in live.orders
-        in_band = sp and sp[0] == pe["side"] and self._min_px() - 0.02 <= sp[2] <= self._max_px() + 0.02
+        in_band = a is not None and self._min_px() - 0.02 <= a <= self._max_px() + 0.02
         if got >= pe["n"] or gone or not in_band or not can_place or now - pe["placed"] >= self._wait_s() \
                 or (mk and mk.close - now < self._end_s()):
             why = "filled" if got >= 1 else "price left the range" if not in_band else \

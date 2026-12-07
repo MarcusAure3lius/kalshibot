@@ -24,7 +24,7 @@ from bot.risk import RiskManager
 from bot.hourly_multi import HourlyMulti
 from bot.hourly_pro import HourlyPro
 from bot.coins import Coins
-from bot.coins15 import Coins15
+from bot.coins15 import Coins15, Coins15Scalp
 from bot.altfeed import AltPrices
 from bot import report
 
@@ -69,7 +69,8 @@ class Bot:
         self.coins = Coins(self.event)                    # ETH / SOL / XRP hourly favorite, each toggled on its own
         self.alts = AltPrices()                           # ETH / SOL / XRP prices for the dashboard charts (display only)
         self.coins15 = Coins15(self.event)                # ETH / SOL / XRP 15-minute late favorite, off to start
-        for _cb in self.coins.bots + self.coins15.bots:   # lets them trade real money through the live exchange
+        self.coins15s = Coins15Scalp(self.event)          # ETH / SOL / XRP 15-minute Early Scalper, off to start, paper by default
+        for _cb in self.coins.bots + self.coins15.bots + self.coins15s.bots:   # lets them trade real money through the live exchange
             _cb.bot = self
         self._saved = None
         config.ensure_history()
@@ -276,6 +277,7 @@ class Bot:
                              self.hourly_pro.run(self.data, self.fees),
                              self.coins.run(self.data, self.fees),
                              self.coins15.run(self.data, self.fees),
+                             self.coins15s.run(self.data, self.fees),
                              self._alts_loop())
 
     async def _alts_loop(self):
@@ -612,7 +614,7 @@ class Bot:
     def _open_bets(self):
         """Everything else that is open or waiting to fill, beyond the BTC bet: coins, 15-minute coins, ladder."""
         rows = []
-        for b in self.coins.bots + self.coins15.bots + [self.hourly_multi, self.hourly_pro]:
+        for b in self.coins.bots + self.coins15.bots + self.coins15s.bots + [self.hourly_multi, self.hourly_pro]:
             try:
                 rows += b.open_bets()
             except Exception:
@@ -725,6 +727,7 @@ class Bot:
             "hourly_pro": self.hourly_pro.state(),
             "coins": self.coins.state(),
             "coins15": self.coins15.state(),
+            "coins15s": self.coins15s.state(),
             "alts": self.alts.state(),
             "entry": self.engine.entry_report(),
             "pending": [{"strategy": k, "side": v["side"], "price": v["price"], "shares": v["shares"],
