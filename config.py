@@ -194,6 +194,7 @@ FIELDS = [
     ("C15_WAIT_S", 20, "15-min coins: cancel an unfilled bid after (s)", "It may bid again while the setup still holds.", "15-min coins"),
     ("C15_POLL_S", 3, "15-min coins: seconds between checks", "", "15-min coins"),
     ("C15_STOP_LOSS", 0.25, "15-min coins: stop loss (¢ below your entry, 0 = off)", "If the favorite falls this far under what you paid, the bot sells out at the next price available, even if the price jumped past the stop. Use 0.18 for 18¢.", "15-min coins"),
+    ("ETH15_STOP_LOSS", 0.16, "Ethereum 15-min: stop loss (¢ below your entry, 0 = use the shared one above)", "ETH's own stop. Overrides the shared 15-min stop for ETH only. 0.16 = 16¢.", "15-min coins"),
     ("C15_PAPER_BALANCE", 100.0, "15-min coins: paper starting balance each ($)", "Used only in paper.", "15-min coins"),
 
     # ---- BTC 1hr Pro: model-checked late favorite on Kalshi's hourly BTC ladder, paper money only (bot/hourly_pro.py)

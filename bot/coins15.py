@@ -99,9 +99,15 @@ class Coin15Fav(CoinFav):
         return config.C15_POLL_S
 
     # ---- stop loss first, then the shared 99¢ take-profit (TP_PRICE) ----
+    def _stop(self):
+        """This coin's stop loss: its own setting (ETH15_STOP_LOSS) when it has one and it is above 0,
+        otherwise the shared 15-min coins setting."""
+        own = getattr(config, f"{self.coin.upper()}15_STOP_LOSS", None)
+        return own if own is not None and own > 0 else config.C15_STOP_LOSS
+
     def _stop_hit(self, m, side, pos):
         """The other side's ask when the held side has fallen C15_STOP_LOSS or more under what was paid."""
-        stop = config.C15_STOP_LOSS
+        stop = self._stop()
         if stop <= 0 or not m or pos.shares[side] < 1e-9:
             return None
         oa = _side_ask(m, "down" if side == "up" else "up")      # what closing costs: the other side's ask
@@ -118,7 +124,7 @@ class Coin15Fav(CoinFav):
         other = "down" if side == "up" else "up"
         limit = min(0.99, round(oa + 0.05, 2))
         book = types.SimpleNamespace(best_ask=oa, asks={oa: 1e9}, ask_levels=lambda: [(oa, 1e9)])
-        ex.fill_reason = f"{int(round(config.C15_STOP_LOSS * 100))}¢ stop loss"
+        ex.fill_reason = f"{int(round(self._stop() * 100))}¢ stop loss"
         pos = ex.pos(mk)
         entry = pos.cost[side] / pos.shares[side] if pos.shares[side] > 1e-9 else 0.0
         before = pos.cost[other]
