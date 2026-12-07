@@ -88,8 +88,8 @@ class ExitManager:
                 continue
             self.opened.setdefault(key, now)
             strat = entry_strategy(pos, side)
-            if (strat == "latefav" and not config.EXIT_LATE_FAV) or strat in ("forced", "midfav"):
-                continue                                  # held to settlement
+            if (strat == "latefav" and not config.EXIT_LATE_FAV) or strat in ("forced", "midfav", "scalper"):
+                continue                                  # held to settlement (the scalper has its own take-profit)
             peak = max(self.peak.get(key, per), per)
             self.peak[key] = peak
             reason = None

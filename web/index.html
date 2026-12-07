@@ -112,6 +112,10 @@ canvas{display:block;width:100%}
 .c-signal[data-state=in] .sigbig{color:var(--cyan)}
 @keyframes sigflash{50%{background:#0E2A1E;box-shadow:0 0 28px #14E58E55}}
 @keyframes blink{50%{opacity:.2}}
+.setup.fx-w{animation:fxw 1s ease-out 1}
+@keyframes fxw{0%{border-color:#fff;background:#ffffff40;box-shadow:0 0 0 2px #fff,0 0 24px #ffffffcc}100%{box-shadow:0 0 0 0 #fff0}}
+.setup.fx-y{animation:fxy .9s ease-in-out infinite}
+@keyframes fxy{0%,100%{border-color:#FFC83D80;box-shadow:0 0 0 1px #FFC83D66}50%{border-color:#FFC83D;background:#FFC83D26;box-shadow:0 0 0 2px #FFC83D,0 0 20px #FFC83Dcc}}
 /* chance rail */
 .chance{margin-top:2px}
 .chance .k{font-size:10px;color:var(--muted);letter-spacing:.1em}
@@ -906,7 +910,7 @@ let tab = store.get("tab", "Account"), draft = {};
 async function loadSettings(){ settings = await fetch("/api/settings").then(r => r.json()); draft = {}; buildSettings(); renderModes(); renderForce(); renderPicks(); }
 
 /* ---------- pick which setups trade (green glow = picked) ---------- */
-const PICKS = [["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late Entry", "ENABLE_LATE_FAV"],
+const PICKS = [["scalper", "Early Scalper", "ENABLE_SCALPER"], ["momentum", "Momentum", "ENABLE_MOMENTUM"], ["latefav", "Late Entry", "ENABLE_LATE_FAV"],
                ["midfav", "Mid Entry", "ENABLE_MIDFAV"], ["forced", "Late Backup", "ENABLE_FORCED"],
                ["eth", "ETH 1hr", "ENABLE_ETH"], ["sol", "SOL 1hr", "ENABLE_SOL"], ["xrp", "XRP 1hr", "ENABLE_XRP"],
                ["eth15", "ETH 15m", "ENABLE_ETH15"], ["sol15", "SOL 15m", "ENABLE_SOL15"], ["xrp15", "XRP 15m", "ENABLE_XRP15"]];
@@ -1439,7 +1443,7 @@ function renderProfit(){
   c.lineTo(x(ys.length - 1), y(0)); c.lineTo(0, y(0)); c.closePath(); c.fillStyle = col + "22"; c.fill();
 }
 
-const SETUP_NAME = {momentum: "Momentum", latefav: "Late Entry", midfav: "Mid Entry", forced: "Late Backup"};
+const SETUP_NAME = {scalper: "Early Scalper", momentum: "Momentum", latefav: "Late Entry", midfav: "Mid Entry", forced: "Late Backup"};
 const setupName = k => (k || "").split(", ").map(x => SETUP_NAME[x] || x).join(", ");
 function betClose(t){ if (!t) return ""; const m = Math.round((t - S.now) / 60); return m > 90 ? `closes in ${Math.round(m / 60)}h` : m >= 1 ? `closes in ${m}m` : m > -1 ? "closing" : "settling"; }
 function renderBet(){
@@ -1528,7 +1532,7 @@ function renderSignal(){
 let coinDialActive = false;                              // true while a dial is being dragged: pause setup re-renders
 $("setups").addEventListener("pointerdown", e => { if (e.target.closest(".coinDial")) coinDialActive = true; });
 window.addEventListener("pointerup", () => { if (coinDialActive) { coinDialActive = false; renderSetups(); } });
-const BTC_PAPER_KEYS = {momentum: "MOMENTUM", latefav: "LATEFAV", midfav: "MIDFAV", forced: "FORCED"};
+const BTC_PAPER_KEYS = {scalper: "SCALPER", momentum: "MOMENTUM", latefav: "LATEFAV", midfav: "MIDFAV", forced: "FORCED"};
 $("setups").addEventListener("click", async e => {
   const b = e.target.closest(".coin-money button"); if (!b) return;
   const coin = b.closest(".coin-ctl").dataset.coin, v = b.dataset.v;
@@ -1561,18 +1565,33 @@ $("setups").addEventListener("change", async e => {
   buildSettings && buildSettings();
 });
 
+const fxPrev = {}, fxWhite = {};                          // per card: which requirements were met; when its white flash began
+function setupFx(key, checks, state){
+  // white: a requirement just became met. yellow: about to enter (order going in, or every requirement met).
+  const now = performance.now(), ok = {};
+  for (const c of (checks || [])) ok[c.label] = !!c.ok;
+  const prev = fxPrev[key];
+  if (prev && Object.keys(ok).some(l => ok[l] && prev[l] === false)) fxWhite[key] = now;
+  fxPrev[key] = ok;
+  if (state === "off") return ["", ""];
+  const all = Object.keys(ok).length > 0 && Object.values(ok).every(Boolean);
+  if (["go", "confirming", "pending"].includes(state) || (all && !["in", "closed"].includes(state)))
+    return [" fx-y", ` style="animation-delay:-${Math.round(now % 900)}ms"`];
+  const age = now - (fxWhite[key] || -1e9);
+  return age < 1000 ? [" fx-w", ` style="animation-delay:-${Math.round(age)}ms"`] : ["", ""];
+}
 function renderSetups(){
   if (coinDialActive) return;                             // mid-drag: don't rebuild the grid (it would reset the slider)
   const L = S.setups || [];
   if (!L.length) { $("setups").html = `<div class="mut">Checklists appear once the window has prices.</div>`; return; }
   const label = {pending: "ORDER PLACED", go: "BUY", confirming: "CONFIRMING", blocked: "BLOCKED", in: "BOUGHT", watching: "WATCHING", closed: "CLOSED", off: "OFF"};
-  let html = L.map(x => `<div class="setup${isPicked(x.key) ? " picked" : ""}" data-state="${x.state}">
+  let html = L.map(x => { const f = setupFx(x.key, x.checks, x.state); return `<div class="setup${isPicked(x.key) ? " picked" : ""}${f[0]}"${f[1]} data-state="${x.state}">
       <h5>${esc(x.name)}${x.side ? ` <span class="${x.side === "up" ? "pos" : "neg"}">${x.side.toUpperCase()}</span>` : ""}<span class="st">${label[x.state]}</span></h5>
       <div class="why">${esc(x.detail)}</div>
       <ul>${x.checks.map(c => `<li class="${c.ok ? "ok" : "no"}"><i>${c.ok ? "✓" : "·"}</i>${esc(c.label)}<span>${esc(c.val)}</span></li>`).join("")}</ul>
       ${BTC_PAPER_KEYS[x.key] ? `<div class="coin-ctl" data-coin="${BTC_PAPER_KEYS[x.key]}">
         <span class="coin-money"><button data-f="money" data-v="paper" class="${x.paper ? "sel" : ""}">PAPER</button><button data-f="money" data-v="real" class="${!x.paper ? "sel" : ""}">REAL</button></span></div>` : ""}
-    </div>`).join("");
+    </div>`; }).join("");
   for (const c of (S.coins || [])) {                 // ETH / SOL / XRP as cards alongside the others
     const picked = isPicked(c.coin.toLowerCase());
     const real = !!c.real_setting, live = c.paper === false;   // real = the switch; live = trading real money right now
@@ -1580,7 +1599,8 @@ function renderSetups(){
     const tag = c.pick ? ` <span class="${c.pick.side === "up" ? "pos" : "neg"}">${c.pick.side === "up" ? "YES" : "NO"} ${Math.round(c.pick.ask * 100)}¢</span>` : "";
     const cash = live ? "real money" : real ? "real money once Started in live" : "paper money";
     const why = !picked ? "turned off" : c.hour ? `ladder ${c.hour} · ${cash}` : `waiting for an hourly ladder · ${cash}`;
-    html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
+    const fx = setupFx("coin:" + c.coin, c.checks, st);
+    html += `<div class="setup${picked ? " picked" : ""}${fx[0]}"${fx[1]} data-state="${st}">
       <h5>${esc(c.coin)} 1hr${tag}<span class="st">${label[st]}</span></h5>
       <div class="why">${esc(why)}</div>
       <ul>${(c.checks || []).map(k => `<li class="${k.ok ? "ok" : "no"}"><i>${k.ok ? "✓" : "·"}</i>${esc(k.label)}<span>${esc(k.val)}</span></li>`).join("")}</ul>
@@ -1598,7 +1618,8 @@ function renderSetups(){
     const tag = c.pick ? ` <span class="${c.pick.side === "up" ? "pos" : "neg"}">${c.pick.side.toUpperCase()} ${Math.round(c.pick.ask * 100)}¢</span>` : "";
     const band = c.band ? `${Math.round(c.band[0] * 100)}-${Math.round(c.band[1] * 100)}¢` : "";
     const why = !picked ? "turned off" : `${c.status} · ${live ? "real money" : real ? "real money once Started in live" : "paper money"}${c.trades ? ` · ${c.trades} trades, ${c.pnl >= 0 ? "+" : "−"}${money(Math.abs(c.pnl))}` : ""}`;
-    html += `<div class="setup${picked ? " picked" : ""}" data-state="${st}">
+    const fx = setupFx("c15:" + key, c.checks, st);
+    html += `<div class="setup${picked ? " picked" : ""}${fx[0]}"${fx[1]} data-state="${st}">
       <h5>${esc(base)} 15m${tag}<span class="st">${label[st]}</span></h5>
       <div class="why">${esc(why)}</div>
       <ul>${(c.checks || []).map(k => `<li class="${k.ok ? "ok" : "no"}"><i>${k.ok ? "✓" : "·"}</i>${esc(k.label)}<span>${esc(k.val)}</span></li>`).join("")}</ul>

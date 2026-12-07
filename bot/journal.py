@@ -27,6 +27,7 @@ VOL_BUCKETS = [(0, 0.8, "calm"), (0.8, 1.5, "normal"), (1.5, 1e9, "wild")]      
 TIME_BLOCKS = [(0, 6, "overnight"), (6, 12, "morning"), (12, 18, "afternoon"), (18, 24, "evening")]
 
 MECHANISM = {
+    "scalper": "Buys a side that fell early and sells a bounce. Outside backtests of 15-minute BTC markets found buy-the-dip strategies mostly lose, so judge it strictly and expect to need many trades.",
     "hourly": "Favorite-longshot bias: across prediction markets, longshots are overbet and favorites "
               "underpriced, so a resting bid on a strong favorite tends to earn a small edge. A "
               "documented reason to expect it to persist.",

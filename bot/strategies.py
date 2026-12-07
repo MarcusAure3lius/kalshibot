@@ -197,6 +197,20 @@ def mid_favorite(books, mkt, seconds_left):
     return []
 
 
+def early_scalper(books, mkt, seconds_left):
+    """Early in the window: a side that has fallen to ES_MAX_PRICE (but not below ES_MIN_PRICE) while at least
+    ES_MIN_LEFT_S seconds remain. The engine sells it again once it is up ES_TAKE_PROFIT."""
+    if seconds_left < config.ES_MIN_LEFT_S or seconds_left > mkt.close - mkt.open:
+        return []
+    for side in ("up", "down"):
+        ask = books[side].best_ask
+        if ask is not None and config.ES_MIN_PRICE - 1e-9 <= ask <= config.ES_MAX_PRICE + 1e-9:
+            limit = min(config.ES_MAX_PRICE, round(ask + config.MAX_SLIPPAGE, 4))
+            return [TakerOrder("scalper", side, 0, limit, ask, 0.0,
+                               f"{side} fell to {ask * 100:.0f}¢, {seconds_left / 60:.0f} min left")]
+    return []
+
+
 def size_usd(p_win, price, fees, bankroll, per_trade_usd, sigma):
     """Dollars to put on one trade, before the window/day caps.
     fixed: always the per-trade cap. vol: shrink when BTC is wilder than VOL_TARGET_BP.

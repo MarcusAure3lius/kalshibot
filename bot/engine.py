@@ -23,7 +23,7 @@ from bot.journal import Journal
 from bot.model import prob_up
 
 
-PAPER_FLAG = {"momentum": "MOMENTUM_PAPER", "latefav": "LATEFAV_PAPER", "midfav": "MIDFAV_PAPER",
+PAPER_FLAG = {"scalper": "SCALPER_PAPER", "momentum": "MOMENTUM_PAPER", "latefav": "LATEFAV_PAPER", "midfav": "MIDFAV_PAPER",
               "forced": "FORCED_PAPER"}
 
 
@@ -235,13 +235,15 @@ class Engine:
             await self.pull_quotes()
             self.entry_note = "calibrating"
             return
-        if elapsed < config.EARLIEST_ENTRY_MIN * 60:
+        early = elapsed < config.EARLIEST_ENTRY_MIN * 60
+        scalper_on = config.ENABLE_SCALPER and self._runs("scalper")
+        if early and not scalper_on:
             await self.pull_quotes()
             self.entry_note = f"no new buys before minute {config.EARLIEST_ENTRY_MIN}"
             return
 
         # forced bet: the bot's best guess once a window (for measuring its win rate). Skips the rules gate.
-        if config.ENABLE_FORCED and self._runs("forced"):
+        if config.ENABLE_FORCED and self._runs("forced") and not early:
             await self._forced_bet(now, p, books, left)
 
         # 2. setups
@@ -252,16 +254,18 @@ class Engine:
             trend_z = math.log(raw / past) / (sigma * math.sqrt(config.TREND_LOOKBACK_S))
         self.ta = ta.snapshot(self.sampler, now, raw, sigma)
         cands = []
-        if config.ENABLE_MOMENTUM and self._runs("momentum"):
+        if scalper_on:
+            cands += strategies.early_scalper(books, self.mkt, left)
+        if config.ENABLE_MOMENTUM and self._runs("momentum") and not early:
             mom = strategies.momentum(self.p_model, books, self.mkt, elapsed, trend_z)
             sides = {o.side for o in mom}
             for side in ("up", "down"):
                 ok = self.rules.confirmed(("momentum", self.mkt.ticker, side), side in sides, now, config.MOM_CONFIRM_S)
                 if ok:
                     cands += [o for o in mom if o.side == side]
-        if config.ENABLE_LATE_FAV and self._runs("latefav"):
+        if config.ENABLE_LATE_FAV and self._runs("latefav") and not early:
             cands += strategies.late_favorite(self.p_model, books, self.mkt, left, trend_z)
-        if config.ENABLE_MIDFAV and self._runs("midfav"):
+        if config.ENABLE_MIDFAV and self._runs("midfav") and not early:
             mf = strategies.mid_favorite(books, self.mkt, left)
             if config.MIDFAV_CONFIDENCE:                # optional: price rose into the range, BTC calm
                 mf = [o for o in mf if all(ok for _, ok, _ in self.midfav_confidence(now, o.side, books))]
@@ -269,9 +273,9 @@ class Engine:
             for side in ("up", "down"):               # in range for MIDFAV_CONFIRM_S straight; leaving resets it
                 if self.rules.confirmed(("midfav", self.mkt.ticker, side), side in in_range, now, config.MIDFAV_CONFIRM_S):
                     cands += [o for o in mf if o.side == side]
-        if config.ENABLE_LATE and not self.twin:
+        if config.ENABLE_LATE and not self.twin and not early:
             cands += strategies.late(p, books, self.mkt, left, self.ex.balance)
-        if config.ENABLE_LAG and not self.twin:
+        if config.ENABLE_LAG and not self.twin and not early:
             cands += strategies.lag(p, books, self.mkt, elapsed, self.ex.balance)
 
         # 3. gate
@@ -582,9 +586,14 @@ class Engine:
             open_n = int(pos.shares[lot] - pos.shares[other] + 1e-9)
             strat = entry_strategy(pos, lot)
             held = (strat == "latefav" and not config.EXIT_LATE_FAV) or strat in ("forced", "midfav")
-            if strat == "midfav" and config.MIDFAV_TAKE_PROFIT > 0 and open_n >= 1 and left > 10:
-                # its own take-profit: close once its side is worth MIDFAV_TAKE_PROFIT, whatever ENABLE_EXITS says
-                px = self.mkt.floor_price(1 - config.MIDFAV_TAKE_PROFIT + 1e-9)
+            own = None                                     # the value its side must reach, for setups with their own take-profit
+            if strat == "midfav" and config.MIDFAV_TAKE_PROFIT > 0:
+                own = config.MIDFAV_TAKE_PROFIT
+            elif strat == "scalper" and config.ES_TAKE_PROFIT > 0 and pos.shares[lot] > 0:
+                own = min(0.99, pos.cost[lot] / pos.shares[lot] + config.ES_TAKE_PROFIT)
+            if own is not None and open_n >= 1 and left > 10:
+                # its own take-profit: close once its side is worth `own`, whatever ENABLE_EXITS says
+                px = self.mkt.floor_price(1 - own + 1e-9)
                 ask = books[other].best_ask
                 if ask is not None and ask <= px + 1e-9:          # already there (price jumped past the bid)
                     if cur:
@@ -602,7 +611,7 @@ class Engine:
                         got = await self.ex.buy_taker(self.mkt, o, books[other])
                         if got:
                             self._action("exit", o, got, now)
-                            self.events("exit", f"Mid Entry take-profit: {lot.title()} reached "
+                            self.events("exit", f"{'Early Scalper' if strat == 'scalper' else 'Mid Entry'} take-profit: {lot.title()} reached "
                                                 f"{(1 - ask) * 100:.0f}¢, closed {got:g}")
                     continue
                 if px >= 0.001:
@@ -618,7 +627,7 @@ class Engine:
             # side reaches TP_PRICE. Applied where the +$TAKE_PROFIT exit can't (strong favorites,
             # whose +10¢ target is unreachable) or doesn't run (held setups), so it never shadows the
             # existing exit. Mid Entry uses its own branch above.
-            if config.TP_PRICE > 0 and strat != "midfav" and open_n >= 1 and pos.shares[lot] > 0 and left > 10:
+            if config.TP_PRICE > 0 and strat not in ("midfav", "scalper") and open_n >= 1 and pos.shares[lot] > 0 and left > 10:
                 avg = pos.cost[lot] / pos.shares[lot]
                 if held or avg > config.TP_PRICE - config.TAKE_PROFIT:
                     tp_px = self.mkt.floor_price(1 - config.TP_PRICE + 1e-9)
@@ -700,7 +709,7 @@ class Engine:
                                 f"{max(0, config.ENTRY_WAIT_S - (now - pe['placed'])):.0f}s left to fill")
             elif own.setup_entries.get(key, 0) >= config.MAX_ENTRIES_PER_SETUP:
                 c.update(state="in", detail="bought this window")
-            elif not t_open or elapsed < config.EARLIEST_ENTRY_MIN * 60:
+            elif not t_open or (elapsed < config.EARLIEST_ENTRY_MIN * 60 and key != "scalper"):
                 c.update(state="closed", detail=t_detail if t_open else f"no buys before minute {config.EARLIEST_ENTRY_MIN}")
             elif not all(x["ok"] for x in c["checks"]):
                 miss = next(x["label"] for x in c["checks"] if not x["ok"])
@@ -727,6 +736,17 @@ class Engine:
                     self.scan_since.pop(key, None)
             return c
 
+        sc_side = next((s for s in ("up", "down") if books[s].best_ask is not None
+                        and config.ES_MIN_PRICE - 1e-9 <= books[s].best_ask <= config.ES_MAX_PRICE + 1e-9), None)
+        sc_ask = books[sc_side].best_ask if sc_side else None
+        out.append(card("scalper", "Early Scalper", config.ENABLE_SCALPER,
+                        left >= config.ES_MIN_LEFT_S,
+                        f"only with {config.ES_MIN_LEFT_S // 60} min or more left",
+                        [(f"{config.ES_MIN_LEFT_S // 60}+ minutes left", left >= config.ES_MIN_LEFT_S, f"{left / 60:.0f}m"),
+                         (f"A side at {config.ES_MIN_PRICE * 100:.0f}-{config.ES_MAX_PRICE * 100:.0f}¢", sc_side is not None,
+                          f"{sc_ask * 100:.0f}¢" if sc_ask is not None else "–"),
+                         ("Tight spread, enough contracts", self.rules.book_ok(books[sc_side])[0] if sc_side else False,
+                          "ok" if sc_side and self.rules.book_ok(books[sc_side])[0] else "–")], sd=sc_side))
         if p is not None:
             fee = m.fees.per_share(ask) if ask is not None else 0
             out.append(card("momentum", "Momentum", config.ENABLE_MOMENTUM,

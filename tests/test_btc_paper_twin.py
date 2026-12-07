@@ -76,3 +76,62 @@ def test_twin_buys_a_paper_setup_while_the_live_main_engine_stands_aside():
                 await twin.step(MKT.close - left, 60000.0, IN)
             assert main_ex.pos(MKT).shares["up"] == 1 and twin_ex.pos(MKT).shares["up"] == 0
     asyncio.run(go())
+
+
+SCALP = dict(ENABLE_SCALPER=True, SCALPER_PAPER=False, ENABLE_MIDFAV=False, ENABLE_MOMENTUM=False, ENABLE_LATE_FAV=False,
+             ENABLE_FORCED=False, ENTRY_STYLE="instant", BLACKOUTS="", VOL_MIN_BP=0.0, MIN_DEPTH=1, EARLIEST_ENTRY_MIN=3,
+             ES_MAX_PRICE=0.30, ES_MIN_PRICE=0.25, ES_MIN_LEFT_S=720, ES_TAKE_PROFIT=0.15, TP_PRICE=0.99,
+             ENABLE_EXITS=True, EXIT_MAKER_TP=True)
+
+
+def test_early_scalper_buys_a_side_that_fell_to_30c_early_and_sells_15c_higher():
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from test_discipline import MKT, book, cfg as dcfg, _engine_at_minute5
+
+    async def go():
+        with dcfg(**SCALP):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            calm = {"up": book(.58, .60), "down": book(.38, .40)}
+            fell = {"up": book(.68, .70), "down": book(.28, .30)}                 # Down fell to 30c
+            await eng.step(MKT.close - 800, 60000.0, calm)                       # 13+ min left: nothing at 40c
+            assert ex.pos(MKT).shares["down"] == 0
+            await eng.step(MKT.close - 790, 60000.0, fell)                       # early (before minute 3): it buys
+            pos = ex.pos(MKT)
+            assert pos.shares["down"] == 1 and pos.shares["up"] == 0
+            avg = pos.cost["down"] / pos.shares["down"]
+            await eng.step(MKT.close - 780, 60000.0, fell)
+            tp = [o for o in ex.orders.values() if o["side"] == "up"]
+            assert len(tp) == 1 and abs(tp[0]["price"] - eng.mkt.floor_price(1 - avg - 0.15 + 1e-9)) < 1e-9   # rests the sell
+            up_now = {"up": book(.51, .53), "down": book(.47, .49)}              # Down is up ~15c: the sell fills
+            await eng.step(MKT.close - 770, 60000.0, up_now)
+            pos = ex.pos(MKT)
+            assert pos.shares["up"] == 1 and pos.shares["down"] == 1             # closed out (paired), not held to the end
+            assert eng.setup_entries.get("scalper") == 1
+    asyncio.run(go())
+
+
+def test_early_scalper_waits_when_there_is_too_little_time_or_the_price_is_wrong():
+    import sys
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from test_discipline import MKT, book, cfg as dcfg, _engine_at_minute5
+
+    async def go():
+        with dcfg(**SCALP):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            await eng.step(MKT.close - 600, 60000.0, {"up": book(.68, .70), "down": book(.28, .30)})   # 10 min left
+            await eng.step(MKT.close - 790, 60000.0, {"up": book(.88, .90), "down": book(.08, .10)})   # crashed past 25c
+            await eng.step(MKT.close - 790, 60000.0, {"up": book(.58, .60), "down": book(.38, .40)})   # not at 30c yet
+            assert ex.pos(MKT).shares["down"] == 0 and ex.pos(MKT).shares["up"] == 0
+        with dcfg(**dict(SCALP, ENABLE_SCALPER=False)):
+            ex, eng = _engine_at_minute5()
+            await eng.set_market(MKT)
+            await eng.step(MKT.close - 790, 60000.0, {"up": book(.68, .70), "down": book(.28, .30)})
+            assert ex.pos(MKT).shares["down"] == 0                               # off by default
+    asyncio.run(go())
+
+
+def test_early_scalper_is_off_and_on_paper_by_default():
+    assert config.DEFAULTS["ENABLE_SCALPER"] is False and config.DEFAULTS["SCALPER_PAPER"] is True
