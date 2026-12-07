@@ -49,3 +49,19 @@ def test_exits_and_hedges_are_not_capped_and_cap_can_be_turned_off():
     with cfg(MAX_BUY_PRICE=0):
         ex, m = _ex(), parse_market(mk(0.96, 0.97), FeeSchedule())
         assert asyncio.run(ex.place_bid(m, "up", 0.96, 1, strategy="latefav")) is not None
+
+
+def test_old_saved_15m_band_is_replaced_once_by_the_new_one(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(config, "HISTORY_DIR", str(tmp_path / "h"))
+    monkeypatch.setattr(config, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    (tmp_path / "settings.json").write_text(json.dumps(dict(config.current(), C15_MIN_PRICE=0.95, C15_MAX_PRICE=0.99,
+                                                              C15_STOP_LOSS=0.18, ETH_PAPER=True)))
+    config.load()
+    assert (config.C15_MIN_PRICE, config.C15_MAX_PRICE, config.C15_STOP_LOSS) == (0.75, 0.85, 0.25)
+    assert json.load(open(config.SETTINGS_FILE))["C15_MIN_PRICE"] == 0.75         # saved too, so it sticks
+    config.C15_MIN_PRICE = 0.9                                                     # the person changes it later...
+    config.save()
+    config.load()
+    assert config.C15_MIN_PRICE == 0.9                                             # ...and it is left alone
+    config.apply(config.DEFAULTS)                                                  # leave no trace for other tests

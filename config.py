@@ -367,6 +367,28 @@ def _migrate_coins_real():
         pass
 
 
+C15_V79 = {"C15_MIN_PRICE": 0.75, "C15_MAX_PRICE": 0.85, "C15_STOP_LOSS": 0.25}
+
+
+def _migrate_c15_band():
+    """Once (v79): saving any setting writes every value to settings.json, which froze the old 15-minute coin
+    band (95-99c) and 18c stop over the new defaults. Replace those three saved values once, with the new
+    ones: bid at 75-85c and a 25c stop. Change them in Settings afterwards and they stay changed."""
+    marker = os.path.join(HISTORY_DIR, ".c15_band_v79")
+    if os.path.exists(marker):
+        return
+    g = globals()
+    g.update(C15_V79)
+    try:
+        if os.path.exists(SETTINGS_FILE):
+            save()
+        os.makedirs(HISTORY_DIR, exist_ok=True)
+        with open(marker, "w") as f:
+            f.write("15-minute coins set to 75-85c with a 25c stop once (v79).\n")
+    except OSError:
+        pass
+
+
 def load():
     apply(DEFAULTS)
     if os.path.exists(SETTINGS_FILE):
@@ -375,6 +397,7 @@ def load():
         except Exception as e:
             print(f"[config] settings.json unreadable, using defaults: {e}")
     _migrate_coins_real()
+    _migrate_c15_band()
 
 
 def schema():
