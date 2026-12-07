@@ -12,7 +12,7 @@ Why these numbers (research/coin15_edge.py, 3,000 windows per coin, Nov 4 to Dec
   XRP +1.0) and roughly break-even on the older two thirds. Small, and one month of data.
 - Buying the ask (paying the fee) lost on every band, so this setup only bids.
 - The 99¢ take-profit (TP_PRICE) is on, as for the other setups.
-- Stop loss (C15_STOP_LOSS, 18¢ by default): if the favorite falls 18¢ under the entry price, the bot closes
+- Stop loss (C15_STOP_LOSS, 25¢ by default): if the favorite falls 25¢ under the entry price, the bot closes
   by buying the other side at the next price available (up to 5¢ past the ask), retried every check.
   Not backtested: set it to 0 to turn it off.
 
@@ -24,6 +24,7 @@ import types
 
 import config
 from bot.coins import CoinFav
+from bot.stoplog import StopLog
 from bot.hourly import side_prices, _ts, _side_ask
 
 COINS15 = [("ETH", "KXETH15M"), ("SOL", "KXSOL15M"), ("XRP", "KXXRP15M")]
@@ -118,9 +119,16 @@ class Coin15Fav(CoinFav):
         limit = min(0.99, round(oa + 0.05, 2))
         book = types.SimpleNamespace(best_ask=oa, asks={oa: 1e9}, ask_levels=lambda: [(oa, 1e9)])
         ex.fill_reason = f"{int(round(config.C15_STOP_LOSS * 100))}¢ stop loss"
+        pos = ex.pos(mk)
+        entry = pos.cost[side] / pos.shares[side] if pos.shares[side] > 1e-9 else 0.0
+        before = pos.cost[other]
         got = await ex.buy_taker(mk, TakerOrder(f"exit-stop-loss:{self.mode_tag}", other, float(n), limit, oa, 0.0,
                                                 "stop loss"), book)
         if got:
+            if not hasattr(self, "stoplog"):
+                self.stoplog = StopLog(self.mode_tag, self.coin)
+            self.stoplog.add(mk.ticker, real, side, int(got), entry, pos.cost[other] - before,
+                             mk.close - now, mk.close)
             self.event("exit", f"stop loss: sold {got:g} {'Yes' if side == 'up' else 'No'} on {mk.ticker} "
                                f"(closed with the other side at {oa * 100:.0f}¢)", real=real)
         return got
@@ -154,6 +162,33 @@ class Coin15Fav(CoinFav):
             if oa is not None:
                 await self._stop_out(live, mk, side, open_n, oa, now, True)
         await super()._manage_tp_real(live, now)                       # then the 99¢ take-profit bid
+
+    # ---- did the stops help? score each one once its market settles ----
+    async def _score_stops(self, client, now):
+        log = getattr(self, "stoplog", None)
+        if log is None:
+            log = self.stoplog = StopLog(self.mode_tag, self.coin)
+        for tk in log.due(now):
+            try:
+                winner, _ = await client.result(tk)
+            except Exception:
+                continue
+            if not winner:
+                continue
+            row = log.finish(tk, winner)
+            if row:
+                d = row["difference"]
+                self.event("info", f"stop loss check {tk}: {'saved' if d > 0 else 'cost' if d < 0 else 'broke even'} "
+                                   f"${abs(d):.2f} versus holding ({'Yes' if winner == 'up' else 'No'} won)",
+                           real=row["mode"] == "real")
+
+    async def _settle_due(self, ex, client, now):
+        await super()._settle_due(ex, client, now)
+        await self._score_stops(client, now)
+
+    async def _settle_real(self, live, client, now):
+        await super()._settle_real(live, client, now)
+        await self._score_stops(client, now)
 
     # ---- the window's market ----
     async def _current_event(self, client, now):

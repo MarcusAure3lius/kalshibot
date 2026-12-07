@@ -161,8 +161,8 @@ def _held_real(b, live, k):
     assert b.real_hold
 
 
-def test_stop_loss_default_is_18_cents():
-    assert config.DEFAULTS["C15_STOP_LOSS"] == 0.18
+def test_stop_loss_default_is_25_cents():
+    assert config.DEFAULTS["C15_STOP_LOSS"] == 0.25
 
 
 def test_real_stop_loss_sells_when_it_falls_18c_under_entry():
@@ -260,3 +260,39 @@ def test_open_bets_paper_and_hourly_names():
         asyncio.run(b.step(FakeKalshi([mk(0.03, 0.04)]), FeeSchedule(), _T(150)))
         assert b.open_bets()[0]["name"] == "ETH 15m" and b.open_bets()[0]["real"] is False
     assert c1.CoinFav("SOL", "KXSOLD", lambda *a, **k: None)._name() == "SOL 1hr"
+
+
+def _stopped_paper(winner, stop=0.18):
+    import csv, os
+    from bot.kalshi import parse_market
+    b, ev = _eth()
+    with cfg(**dict(BASE, C15_STOP_LOSS=stop)):
+        k = FakeKalshi([mk(0.96, 0.97)])
+        m = parse_market(k.markets[0], FeeSchedule())
+        b.markets[m.ticker], b.closes[m.ticker] = m, m.close
+        b.ex._record_fill(m, "up", 1, 0.96, "eth15", taker=False)
+        b.entered.add(EV)
+        k.markets = [mk(0.70, 0.72)]
+        asyncio.run(b.step(k, FeeSchedule(), _T(120)))                 # stopped out
+        assert b.stoplog.pending                                       # written down, waiting for the result
+        k.result_ = winner
+        asyncio.run(b.step(k, FeeSchedule(), _T(-10)))                 # market has settled
+        assert not b.stoplog.pending
+        with open(os.path.join(config.HISTORY_DIR, "stop_loss_log.csv"), newline="") as f:
+            return list(csv.DictReader(f)), ev
+
+
+def test_stop_that_dodged_a_loss_is_logged_as_saved():
+    rows, ev = _stopped_paper("down")
+    assert len(rows) == 1 and rows[0]["verdict"] == "saved" and rows[0]["coin"] == "ETH 15m" and rows[0]["mode"] == "paper"
+    assert float(rows[0]["held_pnl"]) == -0.96 and float(rows[0]["difference"]) > 0.6
+    assert any("stop loss check" in e[1] and "saved" in e[1] for e in ev)
+
+
+def test_stop_that_sold_a_winner_is_logged_as_cost():
+    rows, ev = _stopped_paper("up")
+    assert rows[0]["verdict"] == "cost" and abs(float(rows[0]["held_pnl"]) - 0.04) < 1e-9
+    assert float(rows[0]["difference"]) < -0.25
+    from bot import stoplog
+    s = stoplog.summary()
+    assert s["stops"] == 1 and s["cost"] == 1 and s["net"] < 0
