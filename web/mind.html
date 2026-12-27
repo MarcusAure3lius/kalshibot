@@ -1,34 +1,108 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#0e1116;--card:#171c24;--line:#2a313d;--text:#e8ebf0;--mute:#97a1b0;--acc:#7cc4ff;--good:#5fd39a;--bad:#ff7b7b}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,Segoe UI,sans-serif}
-main{max-width:860px;margin:0 auto;padding:16px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}
-a{color:var(--acc)}.top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
-.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-.k{color:var(--mute);font-size:12px}.v{font-size:20px;font-variant-numeric:tabular-nums}
-button,input,select{font:inherit;color:var(--text);background:#202733;border:1px solid var(--line);border-radius:7px;padding:7px 11px}
-button{cursor:pointer}button.on{background:#1f5c41}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
-.item{border-top:1px solid var(--line);padding:9px 0}.mute{color:var(--mute)}.good{color:var(--good)}.bad{color:var(--bad)}
-details summary{cursor:pointer;color:var(--acc)}pre{white-space:pre-wrap;word-wrap:break-word;font:inherit;margin:4px 0 10px}
-label{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:5px 0}label input,label select{width:220px}
-</style></head><body><main>
-<div class="top"><div><h1>AI bot // 1 hour and 1 day</h1><div class="mute">Paper money only. <a href="/">Back to the main dashboard</a></div></div>
-<div class="row"><button id="run">…</button><button id="t1h">Think about 1H now</button><button id="t1d">Think about 1D now</button></div></div>
-<div class="card"><div id="status">Loading…</div><div class="bad" id="warn"></div></div>
-<div class="card stats">
-<div><div class="k">Paper account</div><div class="v" id="equity">–</div></div>
-<div><div class="k">Thinking cost today</div><div class="v" id="spent">–</div></div>
-<div><div class="k">Markets scored</div><div class="v" id="events">–</div></div>
-<div><div class="k">Forecast error: bot / Kalshi (lower wins)</div><div class="v" id="brier">–</div></div></div>
-<div class="card"><h2>Holding</h2><div id="open"></div></div>
-<div class="card"><h2>What it thought</h2><div id="log"></div></div>
-<div class="card"><h2>Lessons it wrote for itself</h2><div id="lessons"></div></div>
-<div class="card"><h2>Finished trades</h2><div id="settled"></div></div>
-<div class="card"><h2>Settings</h2>
-<label>Anthropic API key <input id="api_key" type="password" autocomplete="off"></label>
+:root{
+  --bg:#04070C; --panel:#080D15; --panel2:#0B121C; --line:#17212F; --line2:#101824; --grid:#0F1722;
+  --text:#D6DFEC; --muted:#6C7B92; --faint:#3B475A;
+  --up:#14E58E; --up2:#14E58E26; --down:#FF4D61; --down2:#FF4D6126;
+  --amber:#FFB224; --amber2:#FFB22422; --cyan:#33C6FF; --violet:#A07CFF;
+  --mono:"JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:13px;line-height:1.45;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+body{background-image:radial-gradient(circle at 50% -20%, #0C1A2B 0%, transparent 55%)}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
+.pos{color:var(--up)} .neg{color:var(--down)} .amb{color:var(--amber)} .cy{color:var(--cyan)} .mut{color:var(--muted)} .fnt{color:var(--faint)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- header ---------- */
+header.bar{display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:#060A11E6;position:sticky;top:0;z-index:5;backdrop-filter:blur(6px)}
+.brand{display:flex;align-items:center;gap:10px;padding:8px 14px;border-right:1px solid var(--line)}
+.logo{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;background:linear-gradient(135deg,var(--up),var(--cyan));color:#02140C;font-weight:800;font-size:12px}
+.brand b{font-size:13px;letter-spacing:.04em}
+.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.06em}
+.hstats{display:flex;flex:1;overflow:hidden}
+.hs{padding:7px 14px;border-right:1px solid var(--line2);white-space:nowrap}
+.hs .k{font-size:9.5px;color:var(--muted);letter-spacing:.1em}
+.hs .v{font-size:14px;font-weight:700;margin-top:1px}
+.ctl{display:flex;align-items:center;gap:8px;padding:0 12px;border-left:1px solid var(--line)}
+.tag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.1em;padding:2px 7px;border-radius:3px;border:1px solid currentColor}
+.seg{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{padding:6px 10px;font-size:10.5px;font-weight:700;letter-spacing:.08em;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--panel2);color:var(--text)}
+.seg button[data-mode=live][aria-pressed=true]{background:var(--down);color:#1A0306}
+.seg button:disabled{cursor:not-allowed}
+.btn{font-size:11px;font-weight:800;letter-spacing:.08em;padding:8px 12px;border-radius:4px;border:1px solid var(--line);color:var(--muted)}
+.btn:hover{color:var(--text);border-color:var(--muted)}
+.go{font-size:12px;font-weight:800;letter-spacing:.12em;padding:9px 18px;border-radius:4px;background:var(--up);color:#02140C;box-shadow:0 0 18px #14E58E55}
+.go.running{background:transparent;color:var(--down);box-shadow:inset 0 0 0 1px var(--down)}
+.go:disabled{opacity:.5;cursor:wait}
+.btn.force[aria-pressed=true]{color:var(--bg);background:var(--amber);border-color:var(--amber)}
+.btn.upd{display:none;color:var(--amber);border-color:#FFB22466}
+.btn.upd.show{display:inline-block}
+.btn.kill{color:var(--down);border-color:#FF4D6166;display:none}
+body.has-live .btn.kill{display:inline-block}
+
+.alert{display:none;margin:8px 10px 0;padding:8px 12px;border:1px solid var(--down);color:var(--down);border-radius:4px;background:var(--down2)}
+.alert.show{display:flex;gap:10px}
+.alert button{margin-left:auto;color:var(--muted)}
+
+/* ---------- grid ---------- */
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px 8px;padding:6px 10px 34px}
+.p{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-width:0;display:flex;flex-direction:column;position:relative}
+.p::before{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;background:linear-gradient(180deg,#ffffff05,transparent 40%)}
+.ph{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line2);font-size:11px;letter-spacing:.12em;color:var(--muted);font-weight:700}
+.ph i{width:6px;height:6px;border-radius:1px;background:var(--up);box-shadow:0 0 6px var(--up)}
+.ph .r{margin-left:auto;font-weight:500;letter-spacing:.04em;color:var(--faint)}
+.pb{padding:10px 12px;flex:1;min-height:0;position:relative}
+.c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
+.c-radar{grid-column:1/6} .c-btcwrap{grid-column:6/13;display:grid;grid-template-rows:1fr 1fr;gap:6px;min-height:0} .c-btcwrap>.p,.altrow{min-height:0;overflow:hidden} .altrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px} .c-setups{grid-column:1/13}
+.c-alt .pb{min-height:0} .c-alt .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)}
+.c-alt .ph .r b{font-weight:700} .c-alt .ph .r{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px} .c-btc .pb{min-height:0} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
+.c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
+.c-more{grid-column:1/13}
+canvas{display:block;width:100%}
+
+
+.big{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.c-status{grid-column:1/13}.c-hold{grid-column:1/5}.c-done{grid-column:5/9}.c-less{grid-column:9/13}.c-log,.c-set{grid-column:1/13}
+.item{border-top:1px solid var(--line);padding:6px 0}.item:first-child{border-top:0;padding-top:0}
+.scroll{max-height:240px;overflow:auto}.log{max-height:560px;overflow:auto}
+.k{color:var(--muted);font-size:10px;letter-spacing:.06em}
+details summary{cursor:pointer;color:var(--cyan);font-size:11px}
+pre{white-space:pre-wrap;word-wrap:break-word;font:inherit;color:var(--muted);margin:3px 0 10px}
+input,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:4px 24px}
+label{display:flex;justify-content:space-between;gap:10px;align-items:center;color:var(--muted)}label input:not([type=checkbox]),label select{width:180px}
+.row{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+[hidden]{display:none!important}
+@media(max-width:900px){.p{grid-column:1/13!important}header.bar{flex-wrap:wrap}.hstats{flex:1 1 100%;order:3;overflow-x:auto}.form{grid-template-columns:1fr}}
+</style></head><body>
+<header class="bar">
+  <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small>KALSHI // AI BOT 1H + 1D</small></div></div>
+  <a class="btn" href="/" style="text-decoration:none;align-self:center;margin:0 10px">MAIN BOT</a>
+  <div class="hstats num">
+    <div class="hs"><div class="k">PAPER ACCOUNT</div><div class="v" id="equity">–</div></div>
+    <div class="hs"><div class="k">THINKING COST TODAY</div><div class="v amb" id="spent">–</div></div>
+    <div class="hs"><div class="k">MARKETS SCORED</div><div class="v" id="events">–</div></div>
+    <div class="hs"><div class="k">ERROR: BOT / KALSHI</div><div class="v" id="brier" title="Lower wins">–</div></div>
+  </div>
+  <div class="ctl">
+    <span class="tag cy">PAPER</span>
+    <button class="btn" id="t1h">THINK 1H</button>
+    <button class="btn" id="t1d">THINK 1D</button>
+    <button class="btn" id="openSet">SETTINGS</button>
+    <button class="go" id="run">START</button>
+  </div>
+</header>
+<main class="grid">
+<section class="p c-status"><div class="ph"><i></i>STATUS<span class="r"></span></div><div class="pb"><div id="status">Loading…</div><div class="neg" id="warn"></div></div></section>
+<section class="p c-set" id="setPanel" hidden><div class="ph"><i></i>SETTINGS<span class="r"></span></div><div class="pb"><div class="form"><label>Anthropic API key <input id="api_key" type="password" autocomplete="off"></label>
 <label>Model <select id="model"><option value="claude-sonnet-5-6">Sonnet 5.6</option><option value="claude-opus-5-6">Opus 5.6 (costs more)</option><option value="claude-haiku-5-5">Haiku 5.5 (cheapest)</option></select></label>
 <label>Trade the 1 hour market <input type="checkbox" id="trade_1h"></label>
 <label>Trade the 1 day market <input type="checkbox" id="trade_1d"></label>
@@ -42,7 +116,11 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;pad
 <label>Positions at once <input type="number" id="max_open" min="1" max="6"></label>
 <label>Stop loss (0.5 = half the price paid) <input type="number" id="stop_loss" step="0.05"></label>
 <label>Daily loss limit (0.10 = 10%) <input type="number" id="daily_loss_pct" step="0.01"></label>
-<div class="row"><button id="save">Save settings</button><button id="reset">Reset paper account</button><span class="mute" id="note"></span></div></div>
+</div><div class="row"><button class="btn" id="save">SAVE SETTINGS</button><button class="btn" id="reset">RESET PAPER ACCOUNT</button><span class="mut" id="note"></span></div></div></section>
+<section class="p c-hold"><div class="ph"><i></i>HOLDING<span class="r"></span></div><div class="pb"><div class="scroll" id="open"></div></div></section>
+<section class="p c-done"><div class="ph"><i></i>FINISHED TRADES<span class="r"></span></div><div class="pb"><div class="scroll" id="settled"></div></div></section>
+<section class="p c-less"><div class="ph"><i></i>LESSONS IT WROTE<span class="r"></span></div><div class="pb"><div class="scroll" id="lessons"></div></div></section>
+<section class="p c-log"><div class="ph"><i></i>WHAT IT THOUGHT<span class="r"></span></div><div class="pb"><div class="log" id="log"></div></div></section>
 </main><script>
 const $=id=>document.getElementById(id);
 const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","max_open","stop_loss","daily_loss_pct"];
@@ -54,17 +132,17 @@ $("note").textContent=r.ok?"Done.":r.error;if(!r.ok)$("warn").textContent=r.erro
 const part=(t,v)=>v?`<b>${t}</b><pre>${esc(v)}</pre>`:"";
 function render(){
   const c=S.settings,openState={};document.querySelectorAll("#log details").forEach(d=>openState[d.dataset.t]=d.open);
-  $("run").textContent=c.running?"ON (click to stop)":"OFF (click to start)";$("run").classList.toggle("on",c.running);
+  $("run").textContent=c.running?"STOP":"START";$("run").classList.toggle("running",c.running);
   $("status").textContent=S.status;
-  $("warn").textContent=!S.has_key?"It needs your Anthropic API key (Settings, bottom of this page) before it can think.":S.halted?"Daily loss limit reached: no new buys today.":"";
+  $("warn").textContent=!S.has_key?"It needs your Anthropic API key (press SETTINGS) before it can think.":S.halted?"Daily loss limit reached: no new buys today.":"";
   $("equity").textContent=usd(S.equity);$("spent").textContent=usd(S.spent)+" / "+usd(c.daily_budget);
   const sc=S.score;$("events").textContent=sc.events+(sc.events<sc.need?` / ${sc.need} to start self-correcting`:"");
   $("brier").textContent=sc.brier_model==null?"–":sc.brier_model.toFixed(3)+" / "+sc.brier_market.toFixed(3);
-  $("open").innerHTML=S.open.map(p=>`<div class="item">${p.count} ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} (${p.kind.toUpperCase()}), paid ${p.entry.toFixed(2)}, now ${p.bid.toFixed(2)}</div>`).join("")||'<div class="mute">Nothing.</div>';
-  $("log").innerHTML=S.log.map(e=>`<div class="item"><div class="${e.kind==="error"?"bad":e.kind==="trade"?"good":""}">${esc(e.text)}</div><div class="k">${new Date(e.t*1000).toLocaleString()}</div>`+
-    (e.research?`<details data-t="${e.t}" ${openState[e.t]?"open":""}><summary>See its reasoning</summary>${part("Forecast",e.forecast)}${part("Decision",e.why)}${part("Why the market might be right",e.against)}${part("Research",e.research)}${part("Case for up",e.bull)}${part("Case for down",e.bear)}${(e.runs||[]).map((r,i)=>part("Forecaster "+(i+1),r)).join("")}</details>`:"")+"</div>").join("")||'<div class="mute">Nothing yet.</div>';
-  $("lessons").innerHTML=S.lessons.map(l=>`<div class="item">${esc(l)}</div>`).join("")||'<div class="mute">It writes one after a miss or a trade.</div>';
-  $("settled").innerHTML=S.settled.map(p=>`<div class="item">${esc(p.how)}: ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} <span class="${p.pnl>=0?"good":"bad"}">${p.pnl>=0?"+":"-"}${usd(Math.abs(p.pnl))}</span></div>`).join("")||'<div class="mute">None yet.</div>';
+  $("open").innerHTML=S.open.map(p=>`<div class="item">${p.count} ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} (${p.kind.toUpperCase()}), paid ${p.entry.toFixed(2)}, now ${p.bid.toFixed(2)}</div>`).join("")||'<div class="mut">Nothing.</div>';
+  $("log").innerHTML=S.log.map(e=>`<div class="item"><div class="${e.kind==="error"?"neg":e.kind==="trade"?"pos":""}">${esc(e.text)}</div><div class="k">${new Date(e.t*1000).toLocaleString()}</div>`+
+    (e.research?`<details data-t="${e.t}" ${openState[e.t]?"open":""}><summary>See its reasoning</summary>${part("Forecast",e.forecast)}${part("Decision",e.why)}${part("Why the market might be right",e.against)}${part("Research",e.research)}${part("Case for up",e.bull)}${part("Case for down",e.bear)}${(e.runs||[]).map((r,i)=>part("Forecaster "+(i+1),r)).join("")}</details>`:"")+"</div>").join("")||'<div class="mut">Nothing yet.</div>';
+  $("lessons").innerHTML=S.lessons.map(l=>`<div class="item">${esc(l)}</div>`).join("")||'<div class="mut">It writes one after a miss or a trade.</div>';
+  $("settled").innerHTML=S.settled.map(p=>`<div class="item">${esc(p.how)}: ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} <span class="${p.pnl>=0?"pos":"neg"}">${p.pnl>=0?"+":"-"}${usd(Math.abs(p.pnl))}</span></div>`).join("")||'<div class="mut">None yet.</div>';
   if(!filled){for(const f of FIELDS){const el=$(f);if(el.type==="checkbox")el.checked=c[f];else el.value=c[f]}filled=true}
   $("api_key").placeholder=S.has_key?"saved (type to replace)":"sk-ant-…";
 }
@@ -74,5 +152,6 @@ $("t1h").onclick=()=>post({action:"think",kind:"1h"});$("t1d").onclick=()=>post(
 $("save").onclick=async()=>{const s={};for(const f of FIELDS){const el=$(f);s[f]=el.type==="checkbox"?el.checked:el.value}
   if($("api_key").value)s.api_key=$("api_key").value;const r=await post({action:"settings",settings:s});if(r.ok){$("api_key").value="";filled=false;await load()}};
 $("reset").onclick=()=>{if(confirm("Start the paper account over?"))post({action:"reset"})};
+$("openSet").onclick=()=>{$("setPanel").hidden=!$("setPanel").hidden};
 load();setInterval(load,3000);
 </script></body></html>
