@@ -87,13 +87,13 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
   <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small>KALSHI // AI BOT 1H + 1D</small></div></div>
   <a class="btn" href="/" style="text-decoration:none;align-self:center;margin:0 10px">MAIN BOT</a>
   <div class="hstats num">
-    <div class="hs"><div class="k">PAPER ACCOUNT</div><div class="v" id="equity">–</div></div>
-    <div class="hs"><div class="k">THINKING COST TODAY</div><div class="v amb" id="spent">–</div></div>
-    <div class="hs"><div class="k">MARKETS SCORED</div><div class="v" id="events">–</div></div>
+    <div class="hs"><div class="k">ACCOUNT</div><div class="v" id="equity">–</div></div>
+    <div class="hs"><div class="k">COST TODAY</div><div class="v amb" id="spent">–</div></div>
+    <div class="hs"><div class="k" title="It starts correcting itself at 30">SCORED</div><div class="v" id="events">–</div></div>
     <div class="hs"><div class="k">ERROR: BOT / KALSHI</div><div class="v" id="brier" title="Lower wins">–</div></div>
   </div>
   <div class="ctl">
-    <span class="tag cy">PAPER</span>
+    <span class="tag cy" title="Simulated money only">PAPER</span>
     <button class="btn" id="t1h">THINK 1H</button>
     <button class="btn" id="t1d">THINK 1D</button>
     <button class="btn" id="openSet">SETTINGS</button>
@@ -136,7 +136,7 @@ function render(){
   $("status").textContent=S.status;
   $("warn").textContent=!S.has_key?"It needs your Anthropic API key (press SETTINGS) before it can think.":S.halted?"Daily loss limit reached: no new buys today.":"";
   $("equity").textContent=usd(S.equity);$("spent").textContent=usd(S.spent)+" / "+usd(c.daily_budget);
-  const sc=S.score;$("events").textContent=sc.events+(sc.events<sc.need?` / ${sc.need} to start self-correcting`:"");
+  const sc=S.score;$("events").textContent=sc.events+(sc.events<sc.need?` / ${sc.need}`:"");
   $("brier").textContent=sc.brier_model==null?"–":sc.brier_model.toFixed(3)+" / "+sc.brier_market.toFixed(3);
   $("open").innerHTML=S.open.map(p=>`<div class="item">${p.count} ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} (${p.kind.toUpperCase()}), paid ${p.entry.toFixed(2)}, now ${p.bid.toFixed(2)}</div>`).join("")||'<div class="mut">Nothing.</div>';
   $("log").innerHTML=S.log.map(e=>`<div class="item"><div class="${e.kind==="error"?"neg":e.kind==="trade"?"pos":""}">${esc(e.text)}</div><div class="k">${new Date(e.t*1000).toLocaleString()}</div>`+
