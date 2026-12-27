@@ -485,9 +485,9 @@ def test_charts_reuse_prices_and_survive_a_bad_moment(monkeypatch):
             return [[since + 1000, 1, 2, 0.5, 1.5, 9]]
     monkeypatch.setattr(ccxt, "kraken", Ex)
     c = trader_page.Charts()
-    assert c.load("kraken", "BTC/USDT")["price"] == 50000 and Ex.calls == 5
+    assert c.load("kraken", "BTC/USDT")["price"] == 50000 and Ex.calls == 3
     c.load("kraken", "BTC/USDT")
-    assert Ex.calls == 5
+    assert Ex.calls == 3
     Ex.down, c.cache["price"] = True, (0, 49000)
     assert c.load("kraken", "BTC/USDT")["price"] == 49000
 

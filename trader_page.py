@@ -23,7 +23,7 @@ sys.path.remove(FOLDER)
 class Charts:
     """Public prices for the page, straight from the exchange, so the charts work while the bot is stopped."""
     # name: (candle size, how many, seconds before asking again)
-    SERIES = {"minutes": ("1m", 61, 20), "fives": ("5m", 289, 60), "hours": ("1h", 120, 60), "days": ("1d", 200, 300)}
+    SERIES = {"minutes": ("1m", 61, 20), "fives": ("5m", 289, 15)}
 
     def __init__(self):
         self.lock, self.key, self.ex, self.cache = threading.Lock(), None, None, {}
@@ -59,7 +59,7 @@ class Charts:
                 self.ex.requests_trust_env = self.ex.session.trust_env = True
                 self.key, self.symbol, self.cache = (chart_exchange, symbol, swap), symbol_, {}
             self.error = ""
-            out = {"price": self._get("price", 4, lambda: float(self.ex.fetch_ticker(self.symbol)["last"]))}
+            out = {"price": self._get("price", 2, lambda: float(self.ex.fetch_ticker(self.symbol)["last"]))}
             for name, (tf, count, keep) in self.SERIES.items():
                 size = {"m": 60, "h": 3600, "d": 86400}[tf[-1]] * int(tf[:-1])
                 since = int((time.time() - size * count) * 1000)

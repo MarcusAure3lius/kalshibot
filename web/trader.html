@@ -119,9 +119,9 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <section class="p c-dial"><div class="ph"><i></i><span id="acctName">ACCOUNT</span></div><div class="pb num"><div class="big" id="total">–</div><div class="money"><span>Cash</span><b id="cash">–</b><span>In Bitcoin</span><b id="inbtc">–</b><span>Open trade</span><b id="openpnl">–</b></div></div></section>
 <section class="p c-chart"><div class="ph"><i></i>ACCOUNT VALUE OVER TIME</div><div class="pb" style="min-height:110px"><canvas id="curve"></canvas></div></section>
 <section class="p c-dial"><div class="ph"><i></i>1 HOUR RADAR<span class="r">ring = hour open</span></div><div class="pb"><div class="radar-wrap"><canvas id="radarH" aria-label="Bitcoin price this hour against its opening price"></canvas><canvas id="fxH" aria-hidden="true"></canvas><div class="rc num"><div class="l">CLOSES IN</div><div class="t" id="clockH">--:--</div><div class="d mut" id="deltaH">–</div></div></div></div></section>
-<section class="p c-chart"><div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>BTC 1 HOUR<span class="r" id="legH"></span></div><div class="pb"><canvas id="chartH" aria-label="Bitcoin 1 HOUR candles"></canvas></div></section>
+<section class="p c-chart"><div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>BTC 5-MIN &middot; 6H<span class="r" id="legH"></span></div><div class="pb"><canvas id="chartH" aria-label="Bitcoin 5-minute candles, last 6 hours"></canvas></div></section>
 <section class="p c-dial"><div class="ph"><i></i>1 DAY RADAR<span class="r">ring = day open</span></div><div class="pb"><div class="radar-wrap"><canvas id="radarD" aria-label="Bitcoin price this day against its opening price"></canvas><canvas id="fxD" aria-hidden="true"></canvas><div class="rc num"><div class="l">CLOSES IN</div><div class="t" id="clockD">--:--</div><div class="d mut" id="deltaD">–</div></div></div></div></section>
-<section class="p c-chart"><div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>BTC 1 DAY<span class="r" id="legD"></span></div><div class="pb"><canvas id="chartD" aria-label="Bitcoin 1 DAY candles"></canvas></div></section>
+<section class="p c-chart"><div class="ph"><i style="background:var(--amber);box-shadow:0 0 6px var(--amber)"></i>BTC 5-MIN &middot; 24H<span class="r" id="legD"></span></div><div class="pb"><canvas id="chartD" aria-label="Bitcoin 5-minute candles, last 24 hours"></canvas></div></section>
 <section class="p" style="grid-column:1/7"><div class="ph"><i></i>OPEN POSITION</div><div class="pb" id="position"></div></section>
 <section class="p" style="grid-column:7/13"><div class="ph"><i></i>FINISHED TRADES</div><div class="pb"><div class="scroll" id="closed"></div></div></section>
 <section class="p c-log"><div class="ph"><i></i>HOURLY DECISIONS</div><div class="pb"><div class="log" id="log"></div></div></section>
@@ -159,7 +159,7 @@ function radar(k,rows,size,lab){
 function sweep(k){const G=geo[k];if(!G)return;const [c]=setup($("fx"+k)),t=now(),a=G.ang(Math.min(t,G.close)),q=calm?.5:(Math.sin(t*Math.PI*1.5)+1)/2;
   c.strokeStyle=C.cyan+"99";c.beginPath();c.moveTo(G.cx+Math.cos(a)*G.inner,G.cy+Math.sin(a)*G.inner);c.lineTo(G.cx+Math.cos(a)*G.R,G.cy+Math.sin(a)*G.R);c.stroke();
   c.fillStyle=C.text+"22";c.beginPath();c.arc(...G.last,6+4*q,0,7);c.fill();c.fillStyle=C.text;c.beginPath();c.arc(...G.last,3.5,0,7);c.fill()}
-function candles(k,rows,show,n,fmt){
+function candles(k,rows,show,n,fmt,unit){
   const [c,W,H]=setup($("chart"+k)),all=rows.map(r=>r.slice());if(!all.length)return;const L=all.at(-1);L[4]=P.price;L[2]=Math.max(L[2],P.price);L[3]=Math.min(L[3],P.price);
   const e=ema(all.map(r=>r[4]),n).slice(-show),v=all.slice(-show),x1=W-PR,b=H-18,w=x1/v.length,pos=S&&S.position&&S.position.status==="open"?S.position:null;
   const lines=[];if(pos&&pos.ticker){if(k==="H"){lines.push(["ENTRY",pos.entry_spot,C.cyan],["STOP",pos.stop,C.down],["TARGET",pos.target,C.up])}}
@@ -172,9 +172,10 @@ function candles(k,rows,show,n,fmt){
   c.strokeStyle=C.amber;c.lineWidth=1.5;c.beginPath();e.forEach((q,i)=>c.lineTo((i+.5)*w,y(q)));c.stroke();
   for(const [t,q,col] of lines){if(q<lo||q>hi)continue;const yy=y(q);c.strokeStyle=col;c.setLineDash([4,4]);c.lineWidth=1;c.beginPath();c.moveTo(0,yy);c.lineTo(x1,yy);c.stroke();c.setLineDash([]);c.fillStyle=col;c.fillText(t,4,yy-7)}
   const yy=y(P.price);c.fillStyle=L[4]>=L[1]?C.up:C.down;c.fillRect(x1+2,yy-8,PR-4,16);c.fillStyle=C.bg;c.fillText(rnd(P.price),x1+6,yy);
-  $("leg"+k).innerHTML=`<b style="color:var(--text)">${usd(P.price)}</b> &nbsp; <span class="amb">${n}-${k==="H"?"hour":"day"} average ${usd(e.at(-1))}</span>`}
+  $("leg"+k).innerHTML=`<b style="color:var(--text)">${usd(P.price)}</b> &nbsp; <span class="amb">${unit} average ${usd(e.at(-1))}</span>`}
 function market(){if(!P||!P.price)return;radar("H",P.minutes,3600,{n:12,big:3});radar("D",P.fives,86400,{n:24,big:6});
-  candles("H",P.hours,72,20,d=>d.toLocaleString([],{weekday:"short",hour:"numeric"}));candles("D",P.days,90,50,d=>d.toLocaleDateString([],{month:"short",day:"numeric",timeZone:"UTC"}));money()}
+  candles("H",P.fives,72,20,d=>d.toLocaleTimeString([],{hour:"numeric",minute:"2-digit"}),"100-minute");
+  candles("D",P.fives,288,50,d=>d.toLocaleString([],{weekday:"short",hour:"numeric",minute:"2-digit"}),"250-minute");money()}
 function money(){if(!S)return;const a=S.account,px=P&&P.price||(a&&a.price),paper=S.mode==="paper";$("acctName").textContent=paper?"PAPER ACCOUNT (PRETEND MONEY)":"REAL ACCOUNT";
   const p=S.position,open=!p||p.status!=="open"?null:p.ticker?null:px?p.legs.filter(l=>!l.done).reduce((t,l)=>t+l.amount,0)*(px-p.entry)*(p.side==="long"?1:-1):null;
   const cash=a?a.cash:paper?Number(S.start_balance):null,btc=a?a.btc:0,total=cash==null?null:a&&a.swap?cash:cash+btc*(px||0);
@@ -182,7 +183,7 @@ function money(){if(!S)return;const a=S.account,px=P&&P.price||(a&&a.price),pape
   $("openpnl").textContent=open==null?"None":(open>0?"+":"")+usd(open);$("openpnl").className=open==null?"mut":cls(open)}
 const two=x=>String(Math.floor(x)).padStart(2,"0");
 function tick(){requestAnimationFrame(tick);if(document.hidden)return;for(const [k,size] of[["H",3600],["D",86400]]){const l=size-now()%size,t=size===3600?two(l/60)+":"+two(l%60):two(l/3600)+":"+two(l/60%60)+":"+two(l%60);if($("clock"+k).textContent!==t)$("clock"+k).textContent=t;if(!calm)sweep(k)}}
-async function prices(){try{const r=await fetch("/api/trader/chart").then(r=>r.json());if(r.price){P=r;got=performance.now();market()}else if(!P)$("legH").textContent=$("legD").textContent=r.error}catch(e){}setTimeout(prices,4000)}
+async function prices(){try{const r=await fetch("/api/trader/chart").then(r=>r.json());if(r.price){P=r;got=performance.now();market()}else if(!P)$("legH").textContent=$("legD").textContent=r.error}catch(e){}setTimeout(prices,2000)}
 function render(){
   $("sub").textContent="AI BOT // "+S.symbol+" 1H // "+S.exchange.toUpperCase()+" // "+S.style.toUpperCase();
   document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===tab)));
