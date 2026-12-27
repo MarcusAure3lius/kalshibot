@@ -211,3 +211,27 @@ def regime(rows, recent):
     if path and abs(net) / path >= 0.35:
         return "trending up" if net > 0 else "trending down"
     return "quiet" if ratio <= 0.6 else "choppy"
+
+
+# ---- the trader ----
+def mix(model, mid, learned):
+    """Lean on Kalshi's price only once there is a record showing how much it should be trusted."""
+    if learned["events"] < learned["need"]:
+        return model
+    return learned["trust"] * model + (1 - learned["trust"]) * mid
+
+
+def setups(settled):
+    """How each kind of trade has done, as text for the trader."""
+    by = {}
+    for t in settled:
+        if t.get("setup"):
+            n, wins, pnl = by.get(t["setup"], (0, 0, 0.0))
+            by[t["setup"]] = (n + 1, wins + (t["pnl"] > 0), pnl + t["pnl"])
+    return "\n".join(f"{k}: {n} trades, {w} winners, {pnl:+.2f} dollars"
+                     for k, (n, w, pnl) in sorted(by.items())) or "no trades yet"
+
+
+def crossed(direction, level, spot):
+    return bool(spot and level > 0 and ((direction == "btc_above" and spot >= level)
+                                        or (direction == "btc_below" and spot <= level)))

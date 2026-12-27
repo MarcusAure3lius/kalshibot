@@ -26,6 +26,11 @@ def book(yes_ask=0.50, size=500):
     return fake
 
 
+def idea(**over):
+    return dict({"pick": 0, "setup": "momentum", "confidence": 0.9, "max_price": 0.6, "when": "now", "level": 0,
+                 "wrong_if": "never", "wrong_level": 0, "reason": "because"}, **over)
+
+
 def quantiles(mid):
     return [mid + d for d in (-800, -600, -300, 0, 300, 600, 800)]
 
@@ -71,16 +76,18 @@ def test_full_thought_buys_on_paper_and_logs_why(tmp_path, monkeypatch):
         self.on_cost(0.01)
         if schema is agent.FORECAST:
             assert "Kalshi" not in prompt and "0.50" not in prompt      # forecasters never see prices
-            return dict(zip(calc.KEYS, quantiles(100700)), base_rate="b", reasoning="r")
-        if schema is agent.DECISION:
-            return {"reasoning": "why", "against": "but", "action": "buy", "pick": 0, "sell": []}
+            return dict(zip(calc.KEYS, quantiles(100700)), base_rate="b", reasoning="r", view="up")
+        if schema is agent.TRADE:
+            yes = int(prompt.split("] YES above")[0].rsplit("[", 1)[1])
+            return {"view": "up", "reasoning": "why", "against": "but", "sell": [], "add": [],
+                    "ideas": [idea(pick=yes)]}
         return "notes"
 
     async def snap(session, kind):
         return 100000.0, "BTC-USD now: 100000"
 
     async def events(session):
-        return {"1h": [event()], "1d": []}
+        return {"1h": [event(48 * 60)], "1d": []}
 
     monkeypatch.setattr(llm.LLM, "ask", fake_ask)
     monkeypatch.setattr(feeds, "snapshot", snap)
@@ -95,6 +102,10 @@ def test_full_thought_buys_on_paper_and_logs_why(tmp_path, monkeypatch):
     async def vol(session):
         return 0.0003
 
+    async def price(session):
+        return 100000.0
+
+    monkeypatch.setattr(feeds, "price", price)
     monkeypatch.setattr(feeds, "events", events)
     monkeypatch.setattr(feeds, "minute_vol", vol)
     monkeypatch.setattr(feeds, "book", book())
@@ -102,7 +113,8 @@ def test_full_thought_buys_on_paper_and_logs_why(tmp_path, monkeypatch):
     m.configure({"api_key": "k", "running": True, "hourly_every": 1, "order_style": "taker"})
     asyncio.run(m.step(None))
     assert len(m.state["open"]) == 1 and m.state["pending"]
-    assert m.state["log"][-1]["why"] == "why" and m.spent_today() > 0
+    assert any(e.get("why") == "why" for e in m.state["log"]) and m.spent_today() > 0
+    assert m.state["open"][0]["setup"] == "momentum" and not m.state["plans"]
     before = m.spent_today()
     asyncio.run(m.step(None))                                             # same check is not repeated
     assert m.spent_today() == before
@@ -230,6 +242,7 @@ def test_live_daily_loss_stops_buying(tmp_path, monkeypatch):
 def test_paper_resting_bid_fills_only_if_the_price_comes_to_it(tmp_path, monkeypatch):
     monkeypatch.setattr(feeds, "book", book())
     m = core.Mind(str(tmp_path))
+    m.configure({"order_style": "maker"})
     assert "Bidding" in asyncio.run(m.buy(None, event(), pick(), "why"))
     order = m.state["orders"][0]
     assert order["price"] == 0.49 and not m.state["open"]
@@ -319,3 +332,86 @@ def test_options_count_less_near_the_close(tmp_path):
         p, opt = m.model_prob(quantiles(100000), 100500, 100000, seconds, smile, learned)
         return (p - ai) / (opt - ai)
     assert abs(pull(24 * 3600) - 0.33) < 1e-6 and pull(3600) < 0.03
+
+
+def plan(m, **over):
+    ev = event()
+    fc = {"q": quantiles(100700), "spot": 100000.0, "t": time.time(), "close": ev["close"], "vol": 0.0003}
+    m.state["plans"] = [dict(idea(**over), ticker="E1-T100000", strike=100000.0, side="yes", lean=0.1, live=False,
+                             event="E1", kind="1h", close=ev["close"], shard=2, fc=fc)]
+
+
+def run(m, spot):
+    asyncio.run(m.run_plans(None, spot, 0.0003, calc.learn([])))
+
+
+def test_a_waiting_idea_buys_only_when_its_level_and_price_are_met(tmp_path, monkeypatch):
+    monkeypatch.setattr(feeds, "book", book())
+    m = core.Mind(str(tmp_path))
+    plan(m, when="btc_above", level=100200)
+    run(m, 100000)
+    assert m.state["plans"] and not m.state["open"]                  # level not reached
+    plan(m, when="btc_above", level=100200, max_price=0.3)
+    run(m, 100300)
+    assert m.state["plans"] and not m.state["open"]                  # too dear
+    plan(m, when="btc_above", level=100200)
+    run(m, 100300)
+    assert m.state["open"] and not m.state["plans"]
+
+
+def test_a_disproven_idea_is_dropped_and_a_held_one_sold(tmp_path, monkeypatch):
+    async def price(session):
+        return 99000.0
+
+    async def vol(session):
+        return 0.0003
+    monkeypatch.setattr(feeds, "price", price)
+    monkeypatch.setattr(feeds, "minute_vol", vol)
+    monkeypatch.setattr(feeds, "book", book())
+    m = core.Mind(str(tmp_path))
+    plan(m, wrong_if="btc_below", wrong_level=99500)
+    run(m, 99000)
+    assert not m.state["plans"] and not m.state["open"]
+    asyncio.run(m.buy(None, event(), dict(pick(), wrong_if="btc_below", wrong_level=99500), "why"))
+    asyncio.run(m.fast_check(None))
+    asyncio.run(m.fast_check(None))
+    assert not m.state["open"] and m.state["settled"][-1]["how"] == "sold, the idea was proven wrong"
+
+
+def test_it_can_add_once_to_a_position(tmp_path, monkeypatch):
+    m, fake = live_bot(tmp_path, monkeypatch)
+    m.configure({"live_max_trade": 2, "live_max_open_dollars": 10})
+    asyncio.run(m.buy(None, event(), pick(), "why"))
+    first = m.state["open"][0]["count"]
+    assert "REAL" in asyncio.run(m.buy(None, event(), pick(), "why", add=True))
+    assert len(m.state["open"]) == 1 and m.state["open"][0]["count"] > first and fake.held == m.state["open"][0]["count"]
+    assert "Not added" in asyncio.run(m.buy(None, event(), pick(), "why", add=True))
+
+
+def test_check_in_can_change_its_mind(tmp_path, monkeypatch):
+    async def fake_ask(self, session, system, prompt, schema=None, searches=0):
+        return {"view": "turned down", "reasoning": "r", "against": "a", "ideas": [], "sell": ["1"], "add": []}
+
+    async def snap(session, kind):
+        return 100000.0, "BTC-USD now: 100000"
+
+    ev = event()
+
+    async def events(session):
+        return {"1h": [ev], "1d": []}
+
+    async def price(session):
+        return 100000.0
+
+    async def vol(session):
+        return 0.0003
+    for name, fn in (("snapshot", snap), ("events", events), ("price", price), ("minute_vol", vol), ("book", book())):
+        monkeypatch.setattr(feeds, name, fn)
+    monkeypatch.setattr(llm.LLM, "ask", fake_ask)
+    m = core.Mind(str(tmp_path))
+    m.configure({"api_key": "k", "running": True, "trade_1h": False, "trade_1d": False})
+    asyncio.run(m.buy(None, ev, pick(), "why"))
+    fc = {"q": quantiles(100000), "spot": 100000.0, "t": time.time(), "close": ev["close"], "vol": 0.0003}
+    m.state["watching"]["E1"] = {"kind": "1h", "close": ev["close"], "fc": fc, "notes": "n", "view": "up", "last": 0}
+    asyncio.run(m.step(None))
+    assert not m.state["open"] and m.state["watching"]["E1"]["view"] == "turned down"

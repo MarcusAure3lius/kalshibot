@@ -23,11 +23,13 @@ SETTINGS = {                     # name: (default, lowest, highest)
     "start_balance": (100.0, 10.0, 100000.0),
     "max_position_pct": (0.05, 0.01, 0.25),
     "kelly_part": (0.25, 0.05, 1.0),
-    "min_edge": (0.04, 0.01, 0.30),
+    "min_edge": (0.02, 0.01, 0.30),
+    "checkin_1h": (8, 3, 30),                      # minutes between quick looks while a market is being watched
+    "checkin_1d": (45, 10, 240),
     "options_weight": (0.33, 0.0, 1.0),            # how much the options market counts against the AI's forecast
     "max_open": (2, 1, 6),
     "daily_loss_pct": (0.10, 0.02, 0.50),
-    "order_style": ("maker", None, None),           # maker: rest a cheaper limit order; taker: pay the ask
+    "order_style": ("taker", None, None),           # taker: buy now, up to the price in the plan; maker: rest a cheaper order
     "maker_wait": (120, 20, 900),
     "exit_margin": (0.03, 0.01, 0.20),              # sell early when the bid beats our value by this
     "live": (False, None, None),                    # real money; only the LIVE switch can set it
@@ -38,7 +40,7 @@ SETTINGS = {                     # name: (default, lowest, highest)
     "live_daily_loss": (5.0, 0.5, 1000.0),
 }
 SECRETS = ("api_key", "kalshi_key_id", "kalshi_private_key")
-CHECKS = {"1h": [40], "1d": [1200, 600, 180]}       # think when this many minutes remain
+CHECKS = {"1h": [50], "1d": [1200, 600, 180]}       # think when this many minutes remain
 WINDOW = 8                                          # how late a missed check may still run
 
 
@@ -47,9 +49,12 @@ class Mind:
         self.folder = folder or os.environ.get("MIND_DATA_DIR") or os.path.join(ROOT, "mind_data")
         self.home = ROOT                             # where the main bot keeps its Kalshi key
         self.cfg = {k: v[0] for k, v in SETTINGS.items()}
-        self.cfg.update(self._read("settings.json", {}))
+        saved = self._read("settings.json", {})
+        if saved and "checkin_1h" not in saved:      # saved by the earlier version: use the trader's defaults
+            saved.update(order_style="taker", min_edge=0.02)
+        self.cfg.update(saved)
         self.state = {"balance": self.cfg["start_balance"], "open": [], "settled": [], "history": [],
-                      "lessons": [], "log": [], "pending": [], "done": [], "spend": {}, "days": {}, "orders": [],
+                      "lessons": [], "log": [], "pending": [], "done": [], "spend": {}, "days": {}, "orders": [], "plans": [], "watching": {},
                       "next_id": 1}
         self.state.update(self._read("state.json", {}))
         self.cfg["live"] = False                     # every start is on paper; you switch LIVE on yourself
@@ -109,7 +114,7 @@ class Mind:
         """Fresh paper account. Real trades and what it has learned are kept."""
         self.state.update(balance=self.cfg["start_balance"], open=self.positions(True),
                           settled=[t for t in self.state["settled"] if t.get("live")],
-                          orders=[o for o in self.state["orders"] if o["live"]], days={})
+                          orders=[o for o in self.state["orders"] if o["live"]], days={}, plans=[])
         self.save()
 
     def note(self, kind, text, **extra):
@@ -164,11 +169,13 @@ class Mind:
         """Switch to real money, but only after Kalshi accepts the key."""
         self.live_cash = await self.account(session).cash()
         self.cfg["live"] = True
+        self.state["plans"] = []                     # ideas made on paper are not traded with real money
         self._write("settings.json", self.cfg)
         self.note("trade", f"LIVE: real money is on. Kalshi balance ${self.live_cash:,.2f}.")
 
     async def go_paper(self, session):
         self.cfg["live"] = False
+        self.state["plans"] = []
         self._write("settings.json", self.cfg)
         await self.cancel_orders(session, live_only=True)
         self.note("result", "Back to paper. No new real-money orders.")
@@ -215,12 +222,13 @@ class Mind:
         """A jumpy market makes every estimate shakier, so ask for more before buying."""
         return self.cfg["min_edge"] * (1.5 if (forecast or {}).get("regime") == "jumpy" else 1.0)
 
-    def candidates(self, ev, quantiles, learned, forecast=None):
+    def candidates(self, ev, quantiles, learned, forecast=None, every=False):
+        """Sides worth looking at. every=True: the trader's full menu, nearest strikes first."""
         forecast = forecast or {}
         out = []
         held = {p["event"] for p in self.positions(self.cfg["live"])} | \
                {o["event"] for o in self.state["orders"] if o["live"] == self.cfg["live"]}
-        if ev["event"] in held:                      # one position per market
+        if ev["event"] in held and not every:        # one position per market
             return out
         for s in ev["strikes"]:
             bid, ask = s["yes_bid"], s["yes_ask"]
@@ -228,26 +236,33 @@ class Mind:
                 continue
             model, opt = self.model_prob(quantiles, s["strike"], forecast.get("spot"),
                                          ev["close"] - time.time(), forecast.get("smile"), learned)
-            p_yes = learned["trust"] * model + (1 - learned["trust"]) * (bid + ask) / 2
+            p_yes = calc.mix(model, (bid + ask) / 2, learned)
             for side, cost, p in (("yes", s["yes_ask"], p_yes), ("no", s["no_ask"], 1 - p_yes)):
                 if 0.08 <= cost <= 0.92:
                     edge = p - cost - calc.fee(cost)
-                    if edge >= self.edge_needed(forecast):
+                    if every or edge >= self.edge_needed(forecast):
                         out.append({"ticker": s["ticker"], "strike": s["strike"], "side": side,
                                     "options": None if opt is None else opt if side == "yes" else 1 - opt,
                                     "ask": cost, "p": p, "edge": edge})
+        if every:
+            spot = forecast.get("spot") or 0
+            return sorted(out, key=lambda c: (abs(c["strike"] - spot), c["side"]))[:14]
         return sorted(out, key=lambda c: -c["edge"])[:5]
 
-    async def buy(self, session, ev, c, why, forecast=None):
+    async def buy(self, session, ev, c, why, forecast=None, add=False):
         """Every limit is checked here, whatever the model said. Returns a sentence for the log."""
         async with self.lock:
             live = self.cfg["live"]
             waiting = [o for o in self.state["orders"] if o["live"] == live]
             if self.halted(live):
                 return "Not bought: today's loss limit is reached."
-            if any(x["event"] == ev["event"] for x in self.positions(live) + waiting):
+            there = [x for x in self.positions(live) + waiting if x["event"] == ev["event"]]
+            if add and (len(there) != 1 or there[0] in waiting or there[0].get("added")
+                        or (there[0]["ticker"], there[0]["side"]) != (c["ticker"], c["side"])):
+                return "Not added: it can add once, to a position it already holds."
+            if there and not add:
                 return "Not bought: already holding or bidding in this market."
-            if len(self.positions(live)) + len(waiting) >= self.cfg["max_open"]:
+            if not add and len(self.positions(live)) + len(waiting) >= self.cfg["max_open"]:
                 return f"Not bought: already holding or bidding for {self.cfg['max_open']}."
             book = await feeds.book(session, c["ticker"])
             if not book or not book["asks"][c["side"]]:
@@ -258,10 +273,13 @@ class Mind:
             price = round(min(bid + 0.01, ask - 0.01) if maker else ask, 2)
             if not 0 < price < 1 or c["p"] - price - (0 if maker else calc.fee(price)) < self.edge_needed(forecast):
                 return "Not bought: the price moved and the edge is gone."
+            if price > c.get("max_price", 1) + 1e-9:
+                return "Not bought: it costs more than the plan allows."
             try:
                 if live:
                     account = self.account(session)
-                    if await account.position(c["ticker"]) or \
+                    ours = there[0]["count"] * (1 if c["side"] == "yes" else -1) if add else 0
+                    if await account.position(c["ticker"]) != ours or \
                             any(o.get("status") == "resting" for o in await account.orders(c["ticker"])):
                         return "Not bought: your account already has a position or order in this market."
                     self.live_cash = cash = await account.cash(ev.get("shard"))
@@ -278,7 +296,8 @@ class Mind:
                          "live": live, "maker": maker, "event": ev["event"], "kind": ev["kind"],
                          "ticker": c["ticker"], "strike": c["strike"], "side": c["side"], "count": count,
                          "price": price, "reserved": price * count + calc.fee(price, count), "p": c["p"],
-                         "close": ev["close"], "t": time.time(), "why": why, "fc": forecast}
+                         "close": ev["close"], "t": time.time(), "why": why, "fc": forecast,
+                         "add": add, **{k: c[k] for k in ("setup", "wrong_if", "wrong_level", "lean") if k in c}}
                 self.state["next_id"] += 1
                 self.state["orders"].append(order)
                 if not live:
@@ -323,10 +342,18 @@ class Mind:
             cost = price * count + fees
             if not order["live"]:
                 self.state["balance"] -= cost
-            self.state["open"].append({k: order[k] for k in ("id", "live", "event", "kind", "ticker", "strike",
-                                                            "side", "p", "close", "why", "fc")} |
-                                      {"count": int(count), "entry": price, "cost": cost, "bid": price,
-                                       "t": time.time()})
+            same = next((x for x in self.positions(order["live"])
+                         if (x["ticker"], x["side"]) == (order["ticker"], order["side"])), None)
+            if same:                                 # added to: one position at the average price
+                total = same["count"] + int(count)
+                same.update(entry=(same["entry"] * same["count"] + price * int(count)) / total,
+                            count=total, cost=same["cost"] + cost, added=True)
+            else:
+                kept = ("id", "live", "event", "kind", "ticker", "strike", "side", "p", "close", "why", "fc",
+                        "setup", "wrong_if", "wrong_level", "lean")
+                self.state["open"].append({k: order[k] for k in kept if k in order} |
+                                          {"count": int(count), "entry": price, "cost": cost, "bid": price,
+                                           "t": time.time()})
         self.save()
 
     async def check_order(self, session, order, book, cancel=False):
@@ -454,21 +481,16 @@ class Mind:
 
     async def fast_check(self, session):
         """Every few seconds, with no AI call: re-price what is held or bid for, and act on it."""
-        if not (self.state["open"] or self.state["orders"]):
+        if not (self.state["open"] or self.state["orders"] or self.state["plans"]):
             return
         spot, vol = await feeds.price(session), await feeds.minute_vol(session)
         learned = calc.learn_cached(self.state["history"])
         now = time.time()
 
         def fair(item, book):
-            f = item.get("fc")
-            if not (f and spot and book and book["asks"]["yes"] and book["bids"]["yes"]):
+            if not (spot and book and book["asks"]["yes"] and book["bids"]["yes"]):
                 return None
-            mid = (book["asks"]["yes"][0][0] + max(p for p, _ in book["bids"]["yes"])) / 2
-            model, _ = self.model_prob(calc.fair_quantiles(f, spot, now, vol), item["strike"], spot,
-                                       item["close"] - now, f.get("smile"), learned)
-            p = learned["trust"] * model + (1 - learned["trust"]) * mid
-            return p if item["side"] == "yes" else 1 - p
+            return self.value(item, spot, vol, learned, book)
 
         for order in list(self.state["orders"]):
             book = await feeds.book(session, order["ticker"])
@@ -491,16 +513,62 @@ class Mind:
             if p is not None:
                 pos["p"] = p
             reason = None
-            if p is not None and pos["bid"] - calc.fee(pos["bid"]) >= p + self.cfg["exit_margin"]:
+            if calc.crossed(pos.get("wrong_if"), pos.get("wrong_level", 0), spot):
+                reason = "sold, the idea was proven wrong"
+            elif p is not None and pos["bid"] - calc.fee(pos["bid"]) >= p + self.cfg["exit_margin"]:
                 reason = "sold above our value"
             self.watch[pos["id"]] = self.watch.get(pos["id"], 0) + 1 if reason else 0
             if self.watch[pos["id"]] >= 2:           # twice in a row, so one odd quote can't trigger it
                 await self.sell(session, pos, reason)
+        if self.cfg["running"] and spot:
+            await self.run_plans(session, spot, vol, learned)
+
+    def value(self, item, spot, vol, learned, book):
+        """What one side is worth now: the forecast moved to the current price, plus the trader's own lean
+        (which fades as the close nears). None without a forecast."""
+        f = item.get("fc")
+        if not f:
+            return None
+        now = time.time()
+        mid = (book["asks"]["yes"][0][0] + max(p for p, _ in book["bids"]["yes"])) / 2
+        model, _ = self.model_prob(calc.fair_quantiles(f, spot, now, vol), item["strike"], spot,
+                                   item["close"] - now, f.get("smile"), learned)
+        y = calc.mix(model, mid, learned)
+        left = calc.clamp((item["close"] - now) / max(1.0, item["close"] - f["t"]), 0.0, 1.0)
+        return calc.clamp((y if item["side"] == "yes" else 1 - y) + item.get("lean", 0) * left, 0.02, 0.98)
+
+    async def run_plans(self, session, spot, vol, learned, only=None):
+        """Act on the trader's waiting ideas the moment their conditions are met. No AI call."""
+        for plan in list(self.state["plans"]):
+            if plan["live"] != self.cfg["live"] or (only and plan["event"] != only):
+                continue
+            name = f"{plan['side'].upper()} above ${plan['strike']:,.0f}"
+            if time.time() > plan["close"] - 180 or calc.crossed(plan["wrong_if"], plan["wrong_level"], spot):
+                self.state["plans"].remove(plan)
+                self.note("wait", f"Dropped the idea to buy {name}: too late or proven wrong.")
+                continue
+            if plan["when"] != "now" and not calc.crossed(plan["when"], plan["level"], spot):
+                continue
+            book = await feeds.book(session, plan["ticker"])
+            if plan not in self.state["plans"] or not book or not book["asks"][plan["side"]] \
+                    or not book["asks"]["yes"] or not book["bids"]["yes"] \
+                    or any(x["event"] == plan["event"] for x in self.positions(plan["live"]) + self.state["orders"]):
+                continue
+            p = self.value(plan, spot, vol, learned, book)
+            ask = book["asks"][plan["side"]][0][0]
+            if ask > plan["max_price"] + 1e-9 or p - ask - calc.fee(ask) < self.edge_needed(plan["fc"]):
+                continue                             # keep waiting for a price worth paying
+            self.state["plans"].remove(plan)         # taken off first, so it can't be bought twice
+            ev = {k: plan[k] for k in ("event", "kind", "close", "shard")}
+            said = await self.buy(session, ev, dict(plan, p=p, ask=ask), plan["reason"], plan["fc"])
+            self.note("trade" if not said.startswith("Not ") else "wait",
+                      f"{plan['setup'].replace('_', ' ')} idea triggered. {said}", why=plan["reason"])
 
     async def kill(self, session):
         """Stop, cancel every order, and try to sell everything."""
         self.cfg["running"] = False
         self.force = None
+        self.state["plans"] = []
         self._write("settings.json", self.cfg)
         await self.cancel_orders(session)
         for pos in list(self.state["open"]):
@@ -549,43 +617,104 @@ class Mind:
         if not ev:
             self.note("wait", f"{label} closed before the forecast was finished.")
             return
-        learned = calc.learn(self.state["history"])
         self._remember(ev, quantiles, spot, notes, regime)
 
         forecast = {"q": quantiles, "spot": spot, "t": time.time(), "close": ev["close"],
                     "vol": await feeds.minute_vol(session), "smile": smile, "regime": regime}
-        holdings = []
-        for p in [p for p in self.positions(self.cfg["live"]) if p["event"] == ev["event"]]:
-            s = next((s for s in ev["strikes"] if s["ticker"] == p["ticker"]), None)
-            if s:
-                m, _ = self.model_prob(quantiles, p["strike"], spot, ev["close"] - time.time(), smile, learned)
-                y = learned["trust"] * m + (1 - learned["trust"]) * (s["yes_bid"] + s["yes_ask"]) / 2
-                p.update(p=y if p["side"] == "yes" else 1 - y, bid=s[p["side"] + "_bid"], fc=forecast)
-                holdings.append(p)
-        cands = self.candidates(ev, quantiles, learned, forecast)
+        views = [f.get("view", "") for f in forecasts]
         summary = (f"BTC was {spot:,.0f}. In {horizon}: middle estimate {quantiles[3]:,.0f}, 80% range "
                    f"{quantiles[1]:,.0f} to {quantiles[5]:,.0f}. " + " ".join(facts))
+        self.state["watching"][ev["event"]] = {"kind": ev["kind"], "close": ev["close"], "fc": forecast,
+                                               "notes": notes, "view": "", "last": time.time()}
+        situation = (f"{snapshot}\n\nForecast:\n{summary}\nForecasters' views:\n" + "\n".join(views) +
+                     f"\n\nResearch notes:\n{notes}\n\nCase for up:\n{bull}\n\nCase for down:\n{bear}")
         detail = {"market": label, "forecast": summary, "research": notes, "bull": bull, "bear": bear,
                   "runs": [f["reasoning"] for f in forecasts]}
-        if not cands and not holdings:
-            self.note("wait", f"{label}: no price is far enough from our estimate to be worth the fee.", **detail)
-            return
-        self.status = f"{label}: deciding"
-        d = await agent.decide(model, session, notes, summary, cands, holdings, lessons, minutes)
+        self.status = f"{label}: planning the trade"
+        await self._trade(session, model, ev, label, situation, True, detail)
 
-        final = (await feeds.events(session))[ev["kind"]]
-        now = next((e for e in final if e["event"] == ev["event"]), None)
-        if not now:
+    async def check_in(self, session, event, watched):
+        """A quick second look: one call, no research, to hold, change or cancel."""
+        ev = next((e for e in (await feeds.events(session))[watched["kind"]] if e["event"] == event), None)
+        if not ev:
+            return
+        spot, snapshot = await feeds.snapshot(session, ev["kind"])
+        if not snapshot:
+            return
+        model = llm_mod.LLM(self.anthropic_key(), self.cfg["model"], self._on_cost)
+        label = f"{ev['kind'].upper()} market closing {time.strftime('%a %H:%M', time.localtime(ev['close']))}"
+        self.status = f"{label}: checking in"
+        situation = (f"{snapshot}\n\nYour last view: {watched['view'] or 'none'}\n"
+                     f"Research notes from earlier:\n{watched['notes']}")
+        await self._trade(session, model, ev, label, situation, False, {"market": label})
+
+    async def _trade(self, session, model, ev, label, situation, full, detail):
+        watched = self.state["watching"][ev["event"]]
+        fc, live = watched["fc"], self.cfg["live"]
+        learned = calc.learn_cached(self.state["history"])
+
+        async def look(ev):
+            spot, vol = await feeds.price(session), await feeds.minute_vol(session)
+            spot = spot or fc["spot"]
+            q = calc.fair_quantiles(fc, spot, time.time(), vol)
+            return spot, vol, self.candidates(ev, q, learned, dict(fc, spot=spot), every=True)
+
+        spot, vol, menu = await look(ev)
+        holdings = [p for p in self.positions(live) if p["event"] == ev["event"]]
+        for h in holdings:
+            if full:
+                h["fc"] = fc                         # a fresh forecast replaces the one it was bought on
+            h["bid"] = next((s[h["side"] + "_bid"] for s in ev["strikes"] if s["ticker"] == h["ticker"]), h["bid"])
+        plans = [q for q in self.state["plans"] if q["event"] == ev["event"] and q["live"] == live]
+        d = await agent.trade(model, session, full, situation, menu, holdings, plans,
+                              calc.setups(self.state["settled"]), "\n".join(self.state["lessons"][-12:]) or "none yet",
+                              (ev["close"] - time.time()) / 60)
+        if self.cfg["live"] != live:
+            return                                   # switched between paper and real while it was thinking
+        final = (await feeds.events(session))[ev["kind"]]                  # prices moved again
+        ev = next((e for e in final if e["event"] == ev["event"]), None)
+        if not ev:
             self.note("wait", f"{label} closed before the decision was made.", **detail)
             return
+        spot, vol, fresh = await look(ev)
+        odds = {(c["ticker"], c["side"]): c for c in fresh}
         done = []
-        for p in holdings:
-            if p["id"] in d["sell"] and await self.sell(session, p, "sold on a new view"):
-                done.append(f"Sold #{p['id']}.")
-        if d["action"] == "buy" and 0 <= d["pick"] < len(cands):
-            done.append(await self.buy(session, now, cands[d["pick"]], d["reasoning"], forecast))
-        self.note("trade" if done else "wait", f"{label}: " + (" ".join(done) or "decided to wait."),
-                  why=d["reasoning"], against=d["against"], **detail)
+        for h in holdings:
+            if h["id"] in d["sell"] and await self.sell(session, h, "sold on a new view"):
+                done.append(f"Sold {h['side'].upper()} above ${h['strike']:,.0f}.")
+        left = calc.clamp((ev["close"] - time.time()) / max(1.0, ev["close"] - fc["t"]), 0.02, 1.0)
+        ideas = []
+        for idea in d["ideas"][:3]:
+            if not 0 <= idea["pick"] < len(menu):
+                continue
+            c = odds.get((menu[idea["pick"]]["ticker"], menu[idea["pick"]]["side"]))
+            if not c:
+                continue
+            lean = (calc.clamp(float(idea["confidence"]), 0.02, 0.98) - c["p"]) / 2 / left
+            ideas.append({"ticker": c["ticker"], "strike": c["strike"], "side": c["side"], "lean": lean,
+                          "max_price": calc.clamp(float(idea["max_price"]), 0.0, 0.92), "setup": idea["setup"],
+                          "when": idea["when"], "level": float(idea["level"]), "wrong_if": idea["wrong_if"],
+                          "wrong_level": float(idea["wrong_level"]), "reason": idea["reason"][:500],
+                          "event": ev["event"], "kind": ev["kind"], "close": ev["close"], "shard": ev.get("shard"),
+                          "live": live, "fc": fc})
+        changed = [(q["ticker"], q["side"], q["when"]) for q in plans] != [(q["ticker"], q["side"], q["when"]) for q in ideas]
+        self.state["plans"] = [q for q in self.state["plans"]
+                               if not (q["event"] == ev["event"] and q["live"] == live)] + ideas
+        watched["view"] = d["view"][:400]
+        for h in holdings:
+            if h["id"] in d["add"] and h["id"] not in d["sell"] and h in self.state["open"]:
+                c = odds.get((h["ticker"], h["side"]))
+                if c:
+                    p = calc.clamp(c["p"] + h.get("lean", 0) * left, 0.02, 0.98)
+                    said = await self.buy(session, ev, dict(c, p=p, max_price=c["ask"]), h["why"], fc, add=True)
+                    done.append(said)
+        if full or done or changed:
+            waiting = sum(q["when"] != "now" for q in ideas)
+            extra = f" Waiting on {waiting} idea(s)." if waiting else (" No trade idea yet." if not ideas and not done else "")
+            self.note("trade" if done else "wait", f"{label}: {d['view']}" + (" " + " ".join(done) if done else "") + extra,
+                      why=d["reasoning"], against=d["against"], **detail)
+        self.save()
+        await self.run_plans(session, spot, vol, learned, only=ev["event"])
 
     def _remember(self, ev, quantiles, spot, notes, regime=None):
         """Keep the forecast so it can be scored once the market settles."""
@@ -695,7 +824,23 @@ class Mind:
                     self.note("error", f"Couldn't finish thinking: {e}")
                 finally:
                     self.busy = False
-        self.status = "Waiting for the next check" if self.cfg["running"] else "Off"
+        for event, watched in list(self.state["watching"].items()):
+            if watched["close"] - time.time() < 5 * 60:
+                del self.state["watching"][event]
+                continue
+            if not self.cfg["running"] or time.time() - watched["last"] < self.cfg["checkin_" + watched["kind"]] * 60 \
+                    or not self.anthropic_key() or self.spent_today() >= self.cfg["daily_budget"]:
+                continue
+            watched["last"] = time.time()            # marked first: a failure never loops and re-bills
+            self.save()
+            self.busy = True
+            try:
+                await self.check_in(session, event, watched)
+            except (llm_mod.LLMError, broker.BrokerError) as e:
+                self.note("error", f"Couldn't check in: {e}")
+            finally:
+                self.busy = False
+        self.status = "Watching for its moment" if self.cfg["running"] else "Off"
         self.save()
 
     async def watch_loop(self, session):
@@ -753,4 +898,9 @@ class Mind:
                 "spent": self.spent_today(), "open": [{k: v for k, v in p.items() if k != "fc"} for p in self.state["open"]],
                 "orders": [{k: o[k] for k in ("side", "count", "strike", "price", "live")} for o in self.state["orders"]],
                 "settled": mine[::-1][:30], "record": calc.record(mine, score),
-                "log": self.state["log"][::-1][:40], "lessons": self.state["lessons"][::-1][:10], "score": score}
+                "log": self.state["log"][::-1][:40], "lessons": self.state["lessons"][::-1][:10], "score": score,
+                "views": [{"kind": w["kind"], "close": w["close"], "view": w["view"]}
+                          for w in self.state["watching"].values() if w["view"]],
+                "plans": [{k: q[k] for k in ("side", "strike", "when", "level", "max_price", "wrong_if",
+                                             "wrong_level", "reason", "setup", "kind", "live")}
+                          for q in self.state["plans"]]}

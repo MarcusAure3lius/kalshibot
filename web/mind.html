@@ -116,8 +116,10 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <label>Thinking budget per day ($) <input type="number" id="daily_budget" step="0.5"></label>
 <label>Paper starting balance ($) <input type="number" id="start_balance"></label>
 <label>Most per trade (0.05 = 5%) <input type="number" id="max_position_pct" step="0.01"></label>
-<label>Smallest edge to buy (0.04 = 4 cents) <input type="number" id="min_edge" step="0.01"></label>
+<label>Smallest edge to buy (0.02 = 2 cents) <input type="number" id="min_edge" step="0.01"></label>
 <label>Options weight, fades near the close (0 = ignore) <input type="number" id="options_weight" step="0.05"></label>
+<label>1H: minutes between check-ins <input type="number" id="checkin_1h"></label>
+<label>1D: minutes between check-ins <input type="number" id="checkin_1d"></label>
 <label>Positions at once <input type="number" id="max_open" min="1" max="6"></label>
 <label>Daily loss limit (0.10 = 10%) <input type="number" id="daily_loss_pct" step="0.01"></label>
 </div><div class="form" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
@@ -131,13 +133,14 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <label>Kalshi private key <textarea id="kalshi_private_key" rows="2" style="width:180px;font:inherit;background:var(--panel2);color:var(--text);border:1px solid var(--line)" autocomplete="off"></textarea></label>
 </div><div class="row"><button class="btn" id="save">SAVE SETTINGS</button><button class="btn" id="reset">RESET PAPER ACCOUNT</button><span class="mut" id="note"></span></div></div></section>
 <section class="p c-status"><div class="ph"><i></i>TRACK RECORD<span class="r"><a href="/api/mind/trades.csv" style="color:var(--cyan)">download trades</a></span></div><div class="pb"><div id="verdict"></div><div class="mut" id="stats"></div><canvas id="curve" height="70"></canvas></div></section>
+<section class="p c-status"><div class="ph"><i></i>ITS PLAN<span class="r"></span></div><div class="pb"><div class="scroll" id="plan"></div></div></section>
 <section class="p c-hold"><div class="ph"><i></i>HOLDING<span class="r"></span></div><div class="pb"><div class="scroll" id="open"></div></div></section>
 <section class="p c-done"><div class="ph"><i></i>FINISHED TRADES<span class="r"></span></div><div class="pb"><div class="scroll" id="settled"></div></div></section>
 <section class="p c-less"><div class="ph"><i></i>LESSONS IT WROTE<span class="r"></span></div><div class="pb"><div class="scroll" id="lessons"></div></div></section>
 <section class="p c-log"><div class="ph"><i></i>WHAT IT THOUGHT<span class="r"></span></div><div class="pb"><div class="log" id="log"></div></div></section>
 </main><script>
 const $=id=>document.getElementById(id);
-const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","options_weight","max_open","daily_loss_pct","order_style","maker_wait","exit_margin","live_max_trade","live_max_open_dollars","live_daily_loss"];
+const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","checkin_1h","checkin_1d","options_weight","max_open","daily_loss_pct","order_style","maker_wait","exit_margin","live_max_trade","live_max_open_dollars","live_daily_loss"];
 let S=null,filled=false;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd=x=>"$"+Number(x).toFixed(2);
@@ -155,6 +158,9 @@ function render(){
   $("open").innerHTML=S.open.map(p=>`<div class="item">${p.count} ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} (${p.kind.toUpperCase()}${p.live?", REAL":""}), paid ${p.entry.toFixed(2)}, now ${p.bid.toFixed(2)}</div>`).join("")||'<div class="mut">Nothing.</div>';
   $("log").innerHTML=S.log.map(e=>`<div class="item"><div class="${e.kind==="error"?"neg":e.kind==="trade"?"pos":""}">${esc(e.text)}</div><div class="k">${new Date(e.t*1000).toLocaleString()}</div>`+
     (e.research?`<details data-t="${e.t}" ${openState[e.t]?"open":""}><summary>See its reasoning</summary>${part("Forecast",e.forecast)}${part("Decision",e.why)}${part("Why the market might be right",e.against)}${part("Research",e.research)}${part("Case for up",e.bull)}${part("Case for down",e.bear)}${(e.runs||[]).map((r,i)=>part("Forecaster "+(i+1),r)).join("")}</details>`:"")+"</div>").join("")||'<div class="mut">Nothing yet.</div>';
+  const big=x=>"$"+Math.round(x).toLocaleString(),cond=(d,l)=>(d==="btc_above"?"Bitcoin goes above ":"Bitcoin drops below ")+big(l);
+  $("plan").innerHTML=S.views.map(v=>`<div class="item"><span class="k">${v.kind.toUpperCase()} VIEW</span> ${esc(v.view)}</div>`).join("")+
+    S.plans.map(q=>`<div class="item">${q.live?"REAL ":""}Buy ${q.side.toUpperCase()} above ${big(q.strike)} for up to ${q.max_price.toFixed(2)}, ${q.when==="now"?"as soon as the price is right":"if "+cond(q.when,q.level)}.${q.wrong_if==="never"?"":" Wrong if "+cond(q.wrong_if,q.wrong_level)+"."}<div class="k">${esc(q.setup.replace("_"," "))}: ${esc(q.reason)}</div></div>`).join("")||'<div class="mut">No view yet. It forms one at its next look.</div>';
   $("lessons").innerHTML=S.lessons.map(l=>`<div class="item">${esc(l)}</div>`).join("")||'<div class="mut">It writes one after a miss or a trade.</div>';
   $("settled").innerHTML=S.settled.map(p=>`<div class="item">${esc(p.how)}: ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} <span class="${p.pnl>=0?"pos":"neg"}">${p.pnl>=0?"+":"-"}${usd(Math.abs(p.pnl))}</span></div>`).join("")||'<div class="mut">None yet.</div>';
   document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",String((b.dataset.mode==="live")===S.live)));
