@@ -252,7 +252,7 @@ def test_the_watcher_sells_what_is_overpriced_only_after_two_looks(tmp_path, mon
     monkeypatch.setattr(feeds, "minute_vol", vol)
     monkeypatch.setattr(feeds, "book", book())
     m = core.Mind(str(tmp_path))
-    m.configure({"order_style": "taker", "stop_loss": 0.95})
+    m.configure({"order_style": "taker"})
     fc = {"q": quantiles(100500), "spot": 100500.0, "t": time.time(), "close": time.time() + 2400, "vol": 0.0003}
     asyncio.run(m.buy(None, event(), pick(), "why", fc))
     asyncio.run(m.fast_check(None))

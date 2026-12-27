@@ -25,7 +25,6 @@ SETTINGS = {                     # name: (default, lowest, highest)
     "kelly_part": (0.25, 0.05, 1.0),
     "min_edge": (0.04, 0.01, 0.30),
     "max_open": (2, 1, 6),
-    "stop_loss": (0.5, 0.1, 0.95),
     "daily_loss_pct": (0.10, 0.02, 0.50),
     "order_style": ("maker", None, None),           # maker: rest a cheaper limit order; taker: pay the ask
     "maker_wait": (120, 20, 900),
@@ -449,9 +448,7 @@ class Mind:
             if p is not None:
                 pos["p"] = p
             reason = None
-            if pos["bid"] <= pos["entry"] * (1 - self.cfg["stop_loss"]):
-                reason = "stopped out"
-            elif p is not None and pos["bid"] - calc.fee(pos["bid"]) >= p + self.cfg["exit_margin"]:
+            if p is not None and pos["bid"] - calc.fee(pos["bid"]) >= p + self.cfg["exit_margin"]:
                 reason = "sold above our value"
             self.watch[pos["id"]] = self.watch.get(pos["id"], 0) + 1 if reason else 0
             if self.watch[pos["id"]] >= 2:           # twice in a row, so one odd quote can't trigger it

@@ -118,7 +118,6 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <label>Most per trade (0.05 = 5%) <input type="number" id="max_position_pct" step="0.01"></label>
 <label>Smallest edge to buy (0.04 = 4 cents) <input type="number" id="min_edge" step="0.01"></label>
 <label>Positions at once <input type="number" id="max_open" min="1" max="6"></label>
-<label>Stop loss (0.5 = half the price paid) <input type="number" id="stop_loss" step="0.05"></label>
 <label>Daily loss limit (0.10 = 10%) <input type="number" id="daily_loss_pct" step="0.01"></label>
 </div><div class="form" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
 <label>Order type <select id="order_style"><option value="maker">Resting limit (cheaper)</option><option value="taker">Buy at the asking price</option></select></label>
@@ -137,7 +136,7 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <section class="p c-log"><div class="ph"><i></i>WHAT IT THOUGHT<span class="r"></span></div><div class="pb"><div class="log" id="log"></div></div></section>
 </main><script>
 const $=id=>document.getElementById(id);
-const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","max_open","stop_loss","daily_loss_pct","order_style","maker_wait","exit_margin","live_max_trade","live_max_open_dollars","live_daily_loss"];
+const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","max_open","daily_loss_pct","order_style","maker_wait","exit_margin","live_max_trade","live_max_open_dollars","live_daily_loss"];
 let S=null,filled=false;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd=x=>"$"+Number(x).toFixed(2);
