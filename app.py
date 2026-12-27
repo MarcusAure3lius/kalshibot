@@ -454,6 +454,10 @@ def main():
               f"  Close its black window, or end python.exe in Task Manager, then start this one again.\n"
               f"  (Only one bot runs at a time so two copies can't trade at once.)\n")
         sys.exit(1)
+    # One of the AI bot's libraries brings a different name-lookup add-on. Keep using the computer's own.
+    import aiohttp.connector
+    from aiohttp.resolver import ThreadedResolver
+    aiohttp.connector.DefaultResolver = ThreadedResolver
     app = web.Application()
     app.add_routes([web.get("/", index), web.get("/safety", safety_page), web.get("/api/safety", safety), web.get("/api/state", state), web.get("/ws", ws_handler),
                     web.post("/api/start", start), web.post("/api/stop", stop), web.post("/api/restart", restart),

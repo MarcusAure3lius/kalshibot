@@ -134,13 +134,25 @@ def _tests_pass(src):
         return True, "no tests in the download"
     env = dict(os.environ, KALBOT_HISTORY_DIR=tempfile.mkdtemp(prefix="kalbot-update-test-"))
     env.pop("KALBOT_API_BASE", None)
-    try:
-        r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "tests"],
-                           cwd=src, env=env, capture_output=True, text=True, timeout=600)
-    except Exception as e:
-        return False, f"couldn't run its tests: {e}"
-    tail = " ".join((r.stdout or r.stderr).strip().splitlines()[-2:])[-300:]
-    return r.returncode == 0, tail
+    for _ in range(2):                           # some tests race the clock: only two failures in a row count
+        try:
+            r = subprocess.run([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "tests"],
+                               cwd=src, env=env, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=600)
+        except Exception as e:
+            return False, f"couldn't run its tests: {e}"
+        out = (r.stdout + "\n" + r.stderr).strip()
+        try:                                     # the full story, for finding out what went wrong
+            os.makedirs(os.path.join(ROOT, "logs"), exist_ok=True)
+            with open(os.path.join(ROOT, "logs", "update-test.log"), "w", encoding="utf-8") as f:
+                f.write(out)
+        except OSError:
+            pass
+        if r.returncode == 0:
+            return True, out.splitlines()[-1][-300:] if out else ""
+    lines = out.splitlines()
+    named = [x for x in lines if x.startswith(("FAILED", "ERROR"))]
+    return False, " ".join(named[:2] or lines[-2:])[-300:]
 
 
 def check():

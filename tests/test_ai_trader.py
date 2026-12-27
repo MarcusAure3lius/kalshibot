@@ -312,6 +312,7 @@ def test_order_formats(name, tmp_path):
         sent.append(request)
         return {"success": True, "success_response": {"order_id": "1"}, "result": {"txid": ["1"], "descr": {}}}
     ex.privatePostAddOrder = ex.private_post_addorder = capture
+    ex.v3PrivatePostBrokerageOrders = capture
     ex.submit_brokerage_order = lambda request, params: capture({**request, **params})
     b = ee.LiveBroker(settings(tmp_path, paper=False, exchange=name), ex)
     try:

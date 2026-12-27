@@ -1,4 +1,5 @@
-ccxt>=4.5
+# Newer versions pin parts with no Windows build for Python 3.15, which would stop everything from installing.
+ccxt==4.5.15
 pandas>=2.2
 numpy>=1.26
 ta>=0.11
