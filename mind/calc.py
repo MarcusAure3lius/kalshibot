@@ -87,6 +87,17 @@ def learn(history, need=30, start_trust=0.5):
     return out
 
 
+_learned = {}
+
+
+def learn_cached(history):
+    """learn() is slow enough to matter every few seconds; redo it only when history changes."""
+    key = (len(history), str(history[-1]) if history else "")
+    if _learned.get("key") != key:
+        _learned.update(key=key, value=learn(history))
+    return _learned["value"]
+
+
 def calibrate(p, learned):
     return sigmoid(learned["a"] * logit(p) + learned["b"])
 
@@ -99,3 +110,49 @@ def stake(balance, p, price, kelly_part, max_pct):
     f = (p - cost) / (1 - cost)
     dollars = balance * min(max_pct, f * kelly_part)
     return int(dollars // cost)
+
+
+def fair_quantiles(f, spot, now, vol_now=None):
+    """The last full forecast, moved to the current price and narrowed for the time already gone.
+
+    f: {"q", "spot", "t", "close", "vol"}. A jumpier market than at forecast time widens it again.
+    """
+    left = clamp((f["close"] - now) / max(1.0, f["close"] - f["t"]), 0.02, 1.0)
+    q = f["q"]
+    wider = clamp(vol_now / f["vol"], 1.0, 3.0) if vol_now and f.get("vol") else 1.0
+    middle = spot + (q[3] - f["spot"]) * left
+    return [middle + (x - q[3]) * math.sqrt(left) * wider for x in q]
+
+
+def walk(levels, count, limit):
+    """Buy from (price, size) levels, cheapest first, never above limit. (filled, average price)."""
+    filled, cost = 0, 0.0
+    for price, size in sorted(levels):
+        if price > limit + 1e-9 or filled >= count:
+            break
+        take = min(count - filled, int(size))
+        filled, cost = filled + take, cost + take * price
+    return filled, (cost / filled if filled else 0.0)
+
+
+def record(settled, score):
+    """How the trading has actually gone, and a plain verdict."""
+    total, peak, drop, curve = 0.0, 0.0, 0.0, []
+    for t in settled:
+        total += t["pnl"]
+        peak = max(peak, total)
+        drop = max(drop, peak - total)
+        curve.append(round(total, 2))
+    n = len(settled)
+    if score["events"] < score["need"]:
+        verdict = f"Too early to judge: {score['events']} of {score['need']} markets scored."
+    elif score["brier_model"] >= score["brier_market"]:
+        verdict = "Not proven: Kalshi's prices have been more accurate than the bot's forecasts."
+    elif n < 30:
+        verdict = f"Forecasts beat Kalshi so far, but {n} trades is too few to trust."
+    elif total <= 0:
+        verdict = "Forecasts beat Kalshi, but the trades have not made money."
+    else:
+        verdict = f"Ahead of Kalshi and profitable over {n} trades. That can still be luck."
+    return {"trades": n, "wins": sum(t["pnl"] > 0 for t in settled), "pnl": total, "worst_drop": drop,
+            "curve": curve[-200:], "verdict": verdict}

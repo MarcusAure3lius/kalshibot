@@ -1,5 +1,6 @@
 """Public market data, fetched by the AI bot itself. No keys needed."""
 import asyncio
+import math
 import os
 import time
 from datetime import datetime
@@ -60,6 +61,7 @@ async def events(session):
                         "no_bid": money(m, "no_bid"), "no_ask": money(m, "no_ask")}
                        for m in markets if m.get("floor_strike") is not None]
             out[kind].append({"event": ev, "kind": kind, "close": close,
+                              "shard": markets[0].get("exchange_index"),
                               "strikes": sorted(strikes, key=lambda s: s["strike"])})
     for k in out:
         out[k].sort(key=lambda e: e["close"])
@@ -119,4 +121,93 @@ async def snapshot(session, kind):
             f"{d['value']} ({d['value_classification']})" for d in fear["data"]))
     except (TypeError, KeyError):
         pass
+    lines += ["", "Order flow and calendar:", await flow(session)]
     return spot, "\n".join(lines)
+
+
+async def book(session, ticker):
+    """What can be bought right now: {"yes": [(price, size)], "no": [...]} or None."""
+    data = await get(session, f"{kalshi_base()}/markets/{ticker}/orderbook", {"depth": "50"}, retries=2)
+    ob = (data or {}).get("orderbook_fp")
+    if ob is None:
+        return None
+    bids = {side: [(float(p), float(s)) for p, s in ob.get(side + "_dollars") or []] for side in ("yes", "no")}
+    other = {"yes": "no", "no": "yes"}
+    return {"bids": bids, "asks": {s: sorted((round(1 - p, 4), n) for p, n in bids[other[s]]) for s in other}}
+
+
+async def minute_vol(session):
+    """Typical one-minute move over the last half hour, as a fraction of price."""
+    rows = await candles(session, 60, 31)
+    if len(rows) < 20:
+        return None
+    moves = [math.log(rows[i][4] / rows[i - 1][4]) for i in range(1, len(rows))]
+    return math.sqrt(sum(m * m for m in moves) / len(moves))
+
+
+_cache = {}
+
+
+async def calendar(session):
+    """This week's scheduled US releases that tend to move markets (cached for an hour)."""
+    if time.time() - _cache.get("t", 0) > 3600:
+        data = await get(session, "https://nfs.faireconomy.media/ff_calendar_thisweek.json", retries=1)
+        if isinstance(data, list):
+            _cache.update(t=time.time(), rows=data)
+    out = []
+    for e in _cache.get("rows", []):
+        try:
+            hours = (ts(e["date"]) - time.time()) / 3600
+        except (KeyError, ValueError):
+            continue
+        if e.get("country") == "USD" and e.get("impact") in ("High", "Medium") and -6 < hours < 30:
+            when = f"in {hours:.1f}h" if hours >= 0 else f"{-hours:.1f}h ago"
+            out.append(f"{e['title']} ({e['impact']}, {when}; forecast {e.get('forecast') or '-'}, "
+                       f"previous {e.get('previous') or '-'})")
+    return out
+
+
+async def flow(session):
+    """Order flow right now: resting size, who is hitting whom, forced liquidations, open interest."""
+    depth, trades, liq, oi, events_ = await asyncio.gather(
+        get(session, "https://api.exchange.coinbase.com/products/BTC-USD/book", {"level": "2"}),
+        get(session, "https://api.exchange.coinbase.com/products/BTC-USD/trades", {"limit": "1000"}),
+        get(session, "https://www.okx.com/api/v5/public/liquidation-orders",
+            {"instType": "SWAP", "uly": "BTC-USDT", "state": "filled"}),
+        get(session, "https://www.okx.com/api/v5/public/open-interest",
+            {"instType": "SWAP", "instId": "BTC-USDT-SWAP"}),
+        calendar(session))
+    lines = []
+    try:
+        mid = (float(depth["bids"][0][0]) + float(depth["asks"][0][0])) / 2
+        near = {s: sum(float(r[1]) for r in depth[s] if abs(float(r[0]) / mid - 1) <= 0.001) for s in ("bids", "asks")}
+        lines.append(f"Coinbase order book within 0.1% of price: {near['bids']:.1f} BTC bid, {near['asks']:.1f} BTC offered")
+    except (TypeError, KeyError, IndexError, ValueError, ZeroDivisionError):
+        pass
+    try:                                        # Coinbase labels the resting side: "sell" = a buyer hit it
+        bought = sum(float(t["size"]) for t in trades if t["side"] == "sell")
+        total = sum(float(t["size"]) for t in trades)
+        minutes = (ts(trades[0]["time"]) - ts(trades[-1]["time"])) / 60
+        lines.append(f"Last {minutes:.0f} min of Coinbase trades: {bought / total:.0%} of volume was aggressive buying")
+    except (TypeError, KeyError, IndexError, ValueError, ZeroDivisionError):
+        pass
+    try:
+        since = (time.time() - 3600) * 1000
+        sums = {"long": 0.0, "short": 0.0}
+        for group in liq["data"]:
+            for d in group["details"]:
+                if float(d["ts"]) >= since and d.get("posSide") in sums:
+                    sums[d["posSide"]] += float(d["sz"]) * 0.01          # one contract is 0.01 BTC
+        lines.append(f"OKX liquidations, last hour (recent sample): longs {sums['long']:.1f} BTC, shorts {sums['short']:.1f} BTC")
+    except (TypeError, KeyError, ValueError):
+        pass
+    try:
+        now = float(oi["data"][0]["oiCcy"])
+        before = _cache.get("oi")
+        change = f", {now / before[1] - 1:+.2%} in {(time.time() - before[0]) / 60:.0f} min" if before else ""
+        _cache["oi"] = (time.time(), now)
+        lines.append(f"OKX open interest: {now:,.0f} BTC{change}")
+    except (TypeError, KeyError, IndexError, ValueError):
+        pass
+    lines.append("Scheduled US releases: " + ("; ".join(events_) if events_ else "none listed in the next 30 hours"))
+    return "\n".join(lines)

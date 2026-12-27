@@ -87,13 +87,17 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
   <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small>KALSHI // AI BOT 1H + 1D</small></div></div>
   <a class="btn" href="/" style="text-decoration:none;align-self:center;margin:0 10px">MAIN BOT</a>
   <div class="hstats num">
-    <div class="hs"><div class="k">ACCOUNT</div><div class="v" id="equity">–</div></div>
+    <div class="hs"><div class="k" id="acctLabel">ACCOUNT</div><div class="v" id="equity">–</div></div>
     <div class="hs"><div class="k">COST TODAY</div><div class="v amb" id="spent">–</div></div>
     <div class="hs"><div class="k" title="It starts correcting itself at 30">SCORED</div><div class="v" id="events">–</div></div>
     <div class="hs"><div class="k">ERROR: BOT / KALSHI</div><div class="v" id="brier" title="Lower wins">–</div></div>
   </div>
   <div class="ctl">
-    <span class="tag cy" title="Simulated money only">PAPER</span>
+    <div class="seg" role="group" aria-label="Money">
+      <button data-mode="paper" aria-pressed="true" title="Simulated money on real prices">PAPER</button>
+      <button data-mode="live" aria-pressed="false" title="Real money">LIVE</button>
+    </div>
+    <button class="btn kill" id="kill" title="Stop, cancel orders and sell everything" style="display:inline-block">KILL</button>
     <button class="btn" id="t1h">THINK 1H</button>
     <button class="btn" id="t1d">THINK 1D</button>
     <button class="btn" id="openSet">SETTINGS</button>
@@ -116,14 +120,24 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <label>Positions at once <input type="number" id="max_open" min="1" max="6"></label>
 <label>Stop loss (0.5 = half the price paid) <input type="number" id="stop_loss" step="0.05"></label>
 <label>Daily loss limit (0.10 = 10%) <input type="number" id="daily_loss_pct" step="0.01"></label>
+</div><div class="form" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
+<label>Order type <select id="order_style"><option value="maker">Resting limit (cheaper)</option><option value="taker">Buy at the asking price</option></select></label>
+<label>Seconds a resting order waits <input type="number" id="maker_wait"></label>
+<label>Sell early when bid beats value by <input type="number" id="exit_margin" step="0.01"></label>
+<label>LIVE: most per trade ($) <input type="number" id="live_max_trade" step="0.5"></label>
+<label>LIVE: most held at once ($) <input type="number" id="live_max_open_dollars" step="1"></label>
+<label>LIVE: daily loss limit ($) <input type="number" id="live_daily_loss" step="0.5"></label>
+<label>Kalshi API key ID <input id="kalshi_key_id" type="password" autocomplete="off"></label>
+<label>Kalshi private key <textarea id="kalshi_private_key" rows="2" style="width:180px;font:inherit;background:var(--panel2);color:var(--text);border:1px solid var(--line)" autocomplete="off"></textarea></label>
 </div><div class="row"><button class="btn" id="save">SAVE SETTINGS</button><button class="btn" id="reset">RESET PAPER ACCOUNT</button><span class="mut" id="note"></span></div></div></section>
+<section class="p c-status"><div class="ph"><i></i>TRACK RECORD<span class="r"><a href="/api/mind/trades.csv" style="color:var(--cyan)">download trades</a></span></div><div class="pb"><div id="verdict"></div><div class="mut" id="stats"></div><canvas id="curve" height="70"></canvas></div></section>
 <section class="p c-hold"><div class="ph"><i></i>HOLDING<span class="r"></span></div><div class="pb"><div class="scroll" id="open"></div></div></section>
 <section class="p c-done"><div class="ph"><i></i>FINISHED TRADES<span class="r"></span></div><div class="pb"><div class="scroll" id="settled"></div></div></section>
 <section class="p c-less"><div class="ph"><i></i>LESSONS IT WROTE<span class="r"></span></div><div class="pb"><div class="scroll" id="lessons"></div></div></section>
 <section class="p c-log"><div class="ph"><i></i>WHAT IT THOUGHT<span class="r"></span></div><div class="pb"><div class="log" id="log"></div></div></section>
 </main><script>
 const $=id=>document.getElementById(id);
-const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","max_open","stop_loss","daily_loss_pct"];
+const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","max_open","stop_loss","daily_loss_pct","order_style","maker_wait","exit_margin","live_max_trade","live_max_open_dollars","live_daily_loss"];
 let S=null,filled=false;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd=x=>"$"+Number(x).toFixed(2);
@@ -135,23 +149,38 @@ function render(){
   $("run").textContent=c.running?"STOP":"START";$("run").classList.toggle("running",c.running);
   $("status").textContent=S.status;
   $("warn").textContent=!S.has_key?"It needs your Anthropic API key (press SETTINGS) before it can think.":S.halted?"Daily loss limit reached: no new buys today.":"";
-  $("equity").textContent=usd(S.equity);$("spent").textContent=usd(S.spent)+" / "+usd(c.daily_budget);
+  $("spent").textContent=usd(S.spent)+" / "+usd(c.daily_budget);
   const sc=S.score;$("events").textContent=sc.events+(sc.events<sc.need?` / ${sc.need}`:"");
   $("brier").textContent=sc.brier_model==null?"–":sc.brier_model.toFixed(3)+" / "+sc.brier_market.toFixed(3);
-  $("open").innerHTML=S.open.map(p=>`<div class="item">${p.count} ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} (${p.kind.toUpperCase()}), paid ${p.entry.toFixed(2)}, now ${p.bid.toFixed(2)}</div>`).join("")||'<div class="mut">Nothing.</div>';
+  $("open").innerHTML=S.open.map(p=>`<div class="item">${p.count} ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} (${p.kind.toUpperCase()}${p.live?", REAL":""}), paid ${p.entry.toFixed(2)}, now ${p.bid.toFixed(2)}</div>`).join("")||'<div class="mut">Nothing.</div>';
   $("log").innerHTML=S.log.map(e=>`<div class="item"><div class="${e.kind==="error"?"neg":e.kind==="trade"?"pos":""}">${esc(e.text)}</div><div class="k">${new Date(e.t*1000).toLocaleString()}</div>`+
     (e.research?`<details data-t="${e.t}" ${openState[e.t]?"open":""}><summary>See its reasoning</summary>${part("Forecast",e.forecast)}${part("Decision",e.why)}${part("Why the market might be right",e.against)}${part("Research",e.research)}${part("Case for up",e.bull)}${part("Case for down",e.bear)}${(e.runs||[]).map((r,i)=>part("Forecaster "+(i+1),r)).join("")}</details>`:"")+"</div>").join("")||'<div class="mut">Nothing yet.</div>';
   $("lessons").innerHTML=S.lessons.map(l=>`<div class="item">${esc(l)}</div>`).join("")||'<div class="mut">It writes one after a miss or a trade.</div>';
   $("settled").innerHTML=S.settled.map(p=>`<div class="item">${esc(p.how)}: ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} <span class="${p.pnl>=0?"pos":"neg"}">${p.pnl>=0?"+":"-"}${usd(Math.abs(p.pnl))}</span></div>`).join("")||'<div class="mut">None yet.</div>';
+  document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",String((b.dataset.mode==="live")===S.live)));
+  $("acctLabel").textContent=S.live?"KALSHI CASH":"PAPER ACCOUNT";
+  $("equity").textContent=S.equity==null?"–":usd(S.equity);
+  const r=S.record;$("verdict").textContent=(S.live?"Real money. ":"Paper. ")+r.verdict;
+  $("stats").textContent=`${r.trades} trades, ${r.wins} winners, total ${r.pnl>=0?"+":"-"}${usd(Math.abs(r.pnl))}, worst drop ${usd(r.worst_drop)}`;
+  draw(r.curve);
+  $("open").innerHTML+=S.orders.map(o=>`<div class="item mut">${o.live?"REAL ":""}bid: ${o.count} ${o.side.toUpperCase()} above $${Math.round(o.strike).toLocaleString()} at ${o.price.toFixed(2)}</div>`).join("");
+  $("kalshi_key_id").placeholder=$("kalshi_private_key").placeholder=S.has_kalshi?"saved (type to replace)":"";
   if(!filled){for(const f of FIELDS){const el=$(f);if(el.type==="checkbox")el.checked=c[f];else el.value=c[f]}filled=true}
   $("api_key").placeholder=S.has_key?"saved (type to replace)":"sk-ant-…";
 }
+function draw(curve){const c=$("curve"),w=c.clientWidth||600,h=70;c.width=w;c.height=h;const g=c.getContext("2d");
+  if(curve.length<2)return;const pts=[0,...curve],lo=Math.min(...pts),hi=Math.max(...pts),y=v=>h-4-(v-lo)/((hi-lo)||1)*(h-8);
+  g.strokeStyle=curve[curve.length-1]>=0?"#14E58E":"#FF4D61";g.lineWidth=1.5;g.beginPath();pts.forEach((v,i)=>g[i?"lineTo":"moveTo"](i*w/(pts.length-1),y(v)));g.stroke()}
 async function load(){const r=await fetch("/api/mind").then(r=>r.json()).catch(()=>null);if(r){S=r;render()}else $("status").textContent="The bot isn't responding."}
 $("run").onclick=()=>post({action:"settings",settings:{running:!S.settings.running}});
 $("t1h").onclick=()=>post({action:"think",kind:"1h"});$("t1d").onclick=()=>post({action:"think",kind:"1d"});
 $("save").onclick=async()=>{const s={};for(const f of FIELDS){const el=$(f);s[f]=el.type==="checkbox"?el.checked:el.value}
-  if($("api_key").value)s.api_key=$("api_key").value;const r=await post({action:"settings",settings:s});if(r.ok){$("api_key").value="";filled=false;await load()}};
+  for(const k of ["api_key","kalshi_key_id","kalshi_private_key"])if($(k).value)s[k]=$(k).value;const r=await post({action:"settings",settings:s});if(r.ok){for(const k of ["api_key","kalshi_key_id","kalshi_private_key"])$(k).value="";filled=false;await load()}};
 $("reset").onclick=()=>{if(confirm("Start the paper account over?"))post({action:"reset"})};
 $("openSet").onclick=()=>{$("setPanel").hidden=!$("setPanel").hidden};
+document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{
+  if(b.dataset.mode==="paper")return post({action:"mode",live:false});
+  const c=S.settings;if(confirm(`Trade with REAL money?\n\n${S.record.verdict}\n\nLimits: ${usd(c.live_max_trade)} per trade, ${usd(c.live_max_open_dollars)} held at once, stops buying after losing ${usd(c.live_daily_loss)} in a day.`))post({action:"mode",live:true,confirm:"LIVE"}).then(r=>{if(!r.ok)alert(r.error)})});
+$("kill").onclick=()=>{if(confirm("Stop, cancel all the AI bot's orders and sell what it holds?"))post({action:"kill"})};
 load();setInterval(load,3000);
 </script></body></html>
