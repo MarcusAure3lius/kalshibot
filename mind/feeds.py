@@ -125,6 +125,42 @@ async def snapshot(session, kind):
     return spot, "\n".join(lines)
 
 
+def parse_options(rows, spot, close, now):
+    """The strikes and implied volatilities of the expiry nearest `close`, or None.
+
+    Deribit options expire at 08:00 UTC. Ones with under two hours left are too noisy to use.
+    """
+    by = {}
+    for r in rows:
+        try:
+            _, day, strike, _side = r["instrument_name"].split("-")
+            expiry = datetime.strptime(day + " 08:00 +0000", "%d%b%y %H:%M %z").timestamp()
+            strike, iv = float(strike), float(r["mark_iv"]) / 100
+        except (KeyError, ValueError, TypeError):
+            continue
+        if expiry - now >= 7200 and iv > 0 and abs(strike / spot - 1) <= 0.15:
+            by.setdefault(expiry, {})[strike] = iv
+    usable = {e: s for e, s in by.items() if len(s) >= 3}
+    if not usable:
+        return None
+    expiry = min(usable, key=lambda e: abs(e - close))
+    return {"expiry": expiry, "smile": sorted([k, v] for k, v in usable[expiry].items())}
+
+
+async def options(session, spot, close):
+    data = await get(session, "https://www.deribit.com/api/v2/public/get_book_summary_by_currency",
+                     {"currency": "BTC", "kind": "option"}, retries=2)
+    rows = (data or {}).get("result")
+    return parse_options(rows, spot, close, time.time()) if rows else None
+
+
+async def regime_candles(session, kind):
+    """(candles, how many of them count as "now") for judging the market type."""
+    if kind == "1h":
+        return await candles(session, 300, 288), 36          # last 3 hours against the last day
+    return await candles(session, 3600, 300), 48             # last 2 days against the last 12
+
+
 async def book(session, ticker):
     """What can be bought right now: {"yes": [(price, size)], "no": [...]} or None."""
     data = await get(session, f"{kalshi_base()}/markets/{ticker}/orderbook", {"depth": "50"}, retries=2)

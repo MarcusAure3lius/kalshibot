@@ -51,7 +51,7 @@ def setup(app, mind=None):
         if name == "settings":
             mind.configure(body.get("settings") or {})
         elif name == "think" and body.get("kind") in ("1h", "1d"):
-            if not mind.cfg["api_key"]:
+            if not mind.anthropic_key():
                 return web.json_response({"ok": False, "error": "Add your Anthropic API key first."})
             if mind.busy:
                 return web.json_response({"ok": False, "error": "It's already thinking."})

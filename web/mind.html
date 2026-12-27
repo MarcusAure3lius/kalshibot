@@ -117,6 +117,7 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <label>Paper starting balance ($) <input type="number" id="start_balance"></label>
 <label>Most per trade (0.05 = 5%) <input type="number" id="max_position_pct" step="0.01"></label>
 <label>Smallest edge to buy (0.04 = 4 cents) <input type="number" id="min_edge" step="0.01"></label>
+<label>Options weight, fades near the close (0 = ignore) <input type="number" id="options_weight" step="0.05"></label>
 <label>Positions at once <input type="number" id="max_open" min="1" max="6"></label>
 <label>Daily loss limit (0.10 = 10%) <input type="number" id="daily_loss_pct" step="0.01"></label>
 </div><div class="form" style="margin-top:14px;border-top:1px solid var(--line);padding-top:10px">
@@ -136,7 +137,7 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <section class="p c-log"><div class="ph"><i></i>WHAT IT THOUGHT<span class="r"></span></div><div class="pb"><div class="log" id="log"></div></div></section>
 </main><script>
 const $=id=>document.getElementById(id);
-const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","max_open","daily_loss_pct","order_style","maker_wait","exit_margin","live_max_trade","live_max_open_dollars","live_daily_loss"];
+const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","options_weight","max_open","daily_loss_pct","order_style","maker_wait","exit_margin","live_max_trade","live_max_open_dollars","live_daily_loss"];
 let S=null,filled=false;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd=x=>"$"+Number(x).toFixed(2);
@@ -163,7 +164,7 @@ function render(){
   $("stats").textContent=`${r.trades} trades, ${r.wins} winners, total ${r.pnl>=0?"+":"-"}${usd(Math.abs(r.pnl))}, worst drop ${usd(r.worst_drop)}`;
   draw(r.curve);
   $("open").innerHTML+=S.orders.map(o=>`<div class="item mut">${o.live?"REAL ":""}bid: ${o.count} ${o.side.toUpperCase()} above $${Math.round(o.strike).toLocaleString()} at ${o.price.toFixed(2)}</div>`).join("");
-  $("kalshi_key_id").placeholder=$("kalshi_private_key").placeholder=S.has_kalshi?"saved (type to replace)":"";
+  $("kalshi_key_id").placeholder=$("kalshi_private_key").placeholder=S.main_bot_key?"using your main bot's key":S.has_kalshi?"saved (type to replace)":"";
   if(!filled){for(const f of FIELDS){const el=$(f);if(el.type==="checkbox")el.checked=c[f];else el.value=c[f]}filled=true}
   $("api_key").placeholder=S.has_key?"saved (type to replace)":"sk-ant-…";
 }

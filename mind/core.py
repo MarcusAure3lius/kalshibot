@@ -24,6 +24,7 @@ SETTINGS = {                     # name: (default, lowest, highest)
     "max_position_pct": (0.05, 0.01, 0.25),
     "kelly_part": (0.25, 0.05, 1.0),
     "min_edge": (0.04, 0.01, 0.30),
+    "options_weight": (0.33, 0.0, 1.0),            # how much the options market counts against the AI's forecast
     "max_open": (2, 1, 6),
     "daily_loss_pct": (0.10, 0.02, 0.50),
     "order_style": ("maker", None, None),           # maker: rest a cheaper limit order; taker: pay the ask
@@ -44,6 +45,7 @@ WINDOW = 8                                          # how late a missed check ma
 class Mind:
     def __init__(self, folder=None):
         self.folder = folder or os.environ.get("MIND_DATA_DIR") or os.path.join(ROOT, "mind_data")
+        self.home = ROOT                             # where the main bot keeps its Kalshi key
         self.cfg = {k: v[0] for k, v in SETTINGS.items()}
         self.cfg.update(self._read("settings.json", {}))
         self.state = {"balance": self.cfg["start_balance"], "open": [], "settled": [], "history": [],
@@ -127,12 +129,33 @@ class Mind:
         self.state["spend"] = dict(sorted(spend.items())[-30:])
         self.save()
 
+    def kalshi_keys(self):
+        """(key ID, private key): the ones typed into this page, else the main bot's saved ones.
+
+        The main bot's are read where they are each time, never copied into this bot's files.
+        """
+        key_id, pem = self.cfg["kalshi_key_id"], self.cfg["kalshi_private_key"]
+        if key_id and pem:
+            return key_id, pem
+        try:
+            with open(os.path.join(self.home, "settings.json"), encoding="utf-8") as f:
+                key_id = str(json.load(f).get("KALSHI_KEY_ID") or "").strip()
+            with open(os.path.join(self.home, "keys", "kalshi_private_key.pem"), encoding="utf-8") as f:
+                pem = f.read().strip()
+        except (OSError, ValueError, AttributeError):
+            return "", ""
+        return (key_id, pem) if key_id and pem else ("", "")
+
+    def anthropic_key(self):
+        return self.cfg["api_key"] or os.environ.get("ANTHROPIC_API_KEY", "").strip()
+
     def account(self, session):
-        if not (self.cfg["kalshi_key_id"] and self.cfg["kalshi_private_key"]):
+        key_id, pem = self.kalshi_keys()
+        if not (key_id and pem):
             raise broker.BrokerError("add your Kalshi key ID and private key in Settings")
-        if self._account is None or self._account.session is not session:
+        if self._account is None or self._account.session is not session or self._account.key_id != key_id:
             try:
-                self._account = broker.Account(session, self.cfg["kalshi_key_id"], self.cfg["kalshi_private_key"])
+                self._account = broker.Account(session, key_id, pem)
             except (ValueError, TypeError):
                 raise broker.BrokerError("that private key couldn't be read; paste the whole file")
         return self._account
@@ -176,7 +199,24 @@ class Mind:
         day["halted"] = day["halted"] or lost
         return day["halted"]
 
-    def candidates(self, ev, quantiles, learned):
+    def model_prob(self, quantiles, strike, spot, seconds, smile, learned):
+        """(chance above the strike, the options market's own figure): the AI's forecast, corrected
+        by its record, then averaged with what options traders are pricing."""
+        p = calc.calibrate(calc.prob_above(quantiles, strike), learned)
+        opt = calc.option_prob(smile, spot, strike, seconds)
+        if opt is None:
+            return p, None
+        # The nearest option expiry is hours or days away, so it says little about the next hour and
+        # would make short windows look far wilder than they are. It counts less as the close nears.
+        w = self.cfg["options_weight"] * calc.clamp(seconds / (12 * 3600), 0.0, 1.0)
+        return (1 - w) * p + w * opt, opt
+
+    def edge_needed(self, forecast):
+        """A jumpy market makes every estimate shakier, so ask for more before buying."""
+        return self.cfg["min_edge"] * (1.5 if (forecast or {}).get("regime") == "jumpy" else 1.0)
+
+    def candidates(self, ev, quantiles, learned, forecast=None):
+        forecast = forecast or {}
         out = []
         held = {p["event"] for p in self.positions(self.cfg["live"])} | \
                {o["event"] for o in self.state["orders"] if o["live"] == self.cfg["live"]}
@@ -186,13 +226,15 @@ class Mind:
             bid, ask = s["yes_bid"], s["yes_ask"]
             if not (0 < bid < ask < 1) or ask - bid > 0.06:
                 continue
-            model = calc.calibrate(calc.prob_above(quantiles, s["strike"]), learned)
+            model, opt = self.model_prob(quantiles, s["strike"], forecast.get("spot"),
+                                         ev["close"] - time.time(), forecast.get("smile"), learned)
             p_yes = learned["trust"] * model + (1 - learned["trust"]) * (bid + ask) / 2
             for side, cost, p in (("yes", s["yes_ask"], p_yes), ("no", s["no_ask"], 1 - p_yes)):
                 if 0.08 <= cost <= 0.92:
                     edge = p - cost - calc.fee(cost)
-                    if edge >= self.cfg["min_edge"]:
+                    if edge >= self.edge_needed(forecast):
                         out.append({"ticker": s["ticker"], "strike": s["strike"], "side": side,
+                                    "options": None if opt is None else opt if side == "yes" else 1 - opt,
                                     "ask": cost, "p": p, "edge": edge})
         return sorted(out, key=lambda c: -c["edge"])[:5]
 
@@ -214,7 +256,7 @@ class Mind:
             bid = max((p for p, _ in book["bids"][c["side"]]), default=0.0)
             maker = self.cfg["order_style"] == "maker"
             price = round(min(bid + 0.01, ask - 0.01) if maker else ask, 2)
-            if not 0 < price < 1 or c["p"] - price - (0 if maker else calc.fee(price)) < self.cfg["min_edge"]:
+            if not 0 < price < 1 or c["p"] - price - (0 if maker else calc.fee(price)) < self.edge_needed(forecast):
                 return "Not bought: the price moved and the edge is gone."
             try:
                 if live:
@@ -423,7 +465,8 @@ class Mind:
             if not (f and spot and book and book["asks"]["yes"] and book["bids"]["yes"]):
                 return None
             mid = (book["asks"]["yes"][0][0] + max(p for p, _ in book["bids"]["yes"])) / 2
-            model = calc.calibrate(calc.prob_above(calc.fair_quantiles(f, spot, now, vol), item["strike"]), learned)
+            model, _ = self.model_prob(calc.fair_quantiles(f, spot, now, vol), item["strike"], spot,
+                                       item["close"] - now, f.get("smile"), learned)
             p = learned["trust"] * model + (1 - learned["trust"]) * mid
             return p if item["side"] == "yes" else 1 - p
 
@@ -471,7 +514,7 @@ class Mind:
     async def think(self, session, ev):
         minutes = (ev["close"] - time.time()) / 60
         horizon = f"{minutes:.0f} minutes" if minutes < 120 else f"{minutes / 60:.1f} hours"
-        model = llm_mod.LLM(self.cfg["api_key"], self.cfg["model"], self._on_cost)
+        model = llm_mod.LLM(self.anthropic_key(), self.cfg["model"], self._on_cost)
         lessons = "\n".join(self.state["lessons"][-12:]) or "none yet"
         label = f"{ev['kind'].upper()} market closing {time.strftime('%a %H:%M', time.localtime(ev['close']))}"
 
@@ -479,6 +522,18 @@ class Mind:
         spot, snapshot = await feeds.snapshot(session, ev["kind"])
         if not snapshot:
             raise llm_mod.LLMError("couldn't load price data")
+        rows, recent = await feeds.regime_candles(session, ev["kind"])
+        regime = calc.regime(rows, recent)
+        opts = await feeds.options(session, spot, ev["close"])
+        smile = opts["smile"] if opts else None
+        facts = [f"Market type now: {regime or 'unknown'}" + (" (needs a bigger edge to buy)" if regime == "jumpy" else "") + "."]
+        if opts:
+            iv = calc.smile_iv(smile, spot)
+            move = spot * iv * (max(ev["close"] - time.time(), 60) / (365 * 86400)) ** 0.5
+            facts.append(f"Options market: volatility {iv:.0%} a year, a typical move of about ${move:,.0f} by the close (for windows under a few hours this usually overstates it).")
+        else:
+            facts.append("Options prices unavailable.")
+        snapshot += "\n\n" + "\n".join(facts)
         self.status = f"{label}: researching the news"
         notes = (await agent.research(model, session, snapshot, horizon, self.cfg["searches"])
                  if self.cfg["searches"] else "No web research.")
@@ -495,21 +550,21 @@ class Mind:
             self.note("wait", f"{label} closed before the forecast was finished.")
             return
         learned = calc.learn(self.state["history"])
-        self._remember(ev, quantiles, spot, notes)
+        self._remember(ev, quantiles, spot, notes, regime)
 
         forecast = {"q": quantiles, "spot": spot, "t": time.time(), "close": ev["close"],
-                    "vol": await feeds.minute_vol(session)}
+                    "vol": await feeds.minute_vol(session), "smile": smile, "regime": regime}
         holdings = []
         for p in [p for p in self.positions(self.cfg["live"]) if p["event"] == ev["event"]]:
             s = next((s for s in ev["strikes"] if s["ticker"] == p["ticker"]), None)
             if s:
-                m = calc.calibrate(calc.prob_above(quantiles, p["strike"]), learned)
+                m, _ = self.model_prob(quantiles, p["strike"], spot, ev["close"] - time.time(), smile, learned)
                 y = learned["trust"] * m + (1 - learned["trust"]) * (s["yes_bid"] + s["yes_ask"]) / 2
                 p.update(p=y if p["side"] == "yes" else 1 - y, bid=s[p["side"] + "_bid"], fc=forecast)
                 holdings.append(p)
-        cands = self.candidates(ev, quantiles, learned)
+        cands = self.candidates(ev, quantiles, learned, forecast)
         summary = (f"BTC was {spot:,.0f}. In {horizon}: middle estimate {quantiles[3]:,.0f}, 80% range "
-                   f"{quantiles[1]:,.0f} to {quantiles[5]:,.0f}.")
+                   f"{quantiles[1]:,.0f} to {quantiles[5]:,.0f}. " + " ".join(facts))
         detail = {"market": label, "forecast": summary, "research": notes, "bull": bull, "bear": bear,
                   "runs": [f["reasoning"] for f in forecasts]}
         if not cands and not holdings:
@@ -532,7 +587,7 @@ class Mind:
         self.note("trade" if done else "wait", f"{label}: " + (" ".join(done) or "decided to wait."),
                   why=d["reasoning"], against=d["against"], **detail)
 
-    def _remember(self, ev, quantiles, spot, notes):
+    def _remember(self, ev, quantiles, spot, notes, regime=None):
         """Keep the forecast so it can be scored once the market settles."""
         near = sorted((s for s in ev["strikes"] if 0 < s["yes_bid"] < s["yes_ask"] < 1),
                       key=lambda s: abs(s["strike"] - spot))[:5]
@@ -540,7 +595,7 @@ class Mind:
             return                                   # score each market once, on its first forecast
         self.state["pending"].append({
             "event": ev["event"], "close": ev["close"], "quantiles": quantiles, "spot": spot,
-            "notes": notes[:600],
+            "notes": notes[:600], "regime": regime,
             "strikes": [{"ticker": s["ticker"], "strike": s["strike"],
                          "model": calc.prob_above(quantiles, s["strike"]),
                          "market": (s["yes_bid"] + s["yes_ask"]) / 2} for s in near]})
@@ -579,15 +634,15 @@ class Mind:
         except ValueError:
             return
         q = rec["quantiles"]
-        if (q[1] <= actual <= q[5] and not traded) or not self.cfg["api_key"] \
+        if (q[1] <= actual <= q[5] and not traded) or not self.anthropic_key() \
                 or self.spent_today() >= self.cfg["daily_budget"]:
             return
-        record = (f"BTC was {rec['spot']:,.0f}. Forecast middle {q[3]:,.0f}, 80% range {q[1]:,.0f}-{q[5]:,.0f}. "
+        record = (f"BTC was {rec['spot']:,.0f}. Market type: {rec.get('regime') or 'unknown'}. Forecast middle {q[3]:,.0f}, 80% range {q[1]:,.0f}-{q[5]:,.0f}. "
                   f"Actual: {actual:,.0f}.\nNotes at the time: {rec['notes']}\n"
                   + "\n".join(f"Trade: {p['side']} above {p['strike']:,.0f} paid {p['entry']:.2f}, "
                               f"result {p['pnl']:+.2f}. Reason: {p['why'][:300]}" for p in traded))
         try:
-            model = llm_mod.LLM(self.cfg["api_key"], self.cfg["model"], self._on_cost)
+            model = llm_mod.LLM(self.anthropic_key(), self.cfg["model"], self._on_cost)
             self.state["lessons"] = (self.state["lessons"] + [await agent.reflect(model, session, record)])[-30:]
             self.save()
         except llm_mod.LLMError as e:
@@ -628,7 +683,7 @@ class Mind:
             if key:                                  # marked first: a failure never loops and re-bills
                 self.state["done"] = (self.state["done"] + [key])[-200:]
                 self.save()
-            if not self.cfg["api_key"]:
+            if not self.anthropic_key():
                 self.note("error", "Add your Anthropic API key in Settings so it can think.")
             elif self.spent_today() >= self.cfg["daily_budget"]:
                 self.note("wait", f"Daily thinking budget (${self.cfg['daily_budget']:.2f}) used up.")
@@ -690,8 +745,9 @@ class Mind:
         score = calc.learn_cached(self.state["history"])
         live = self.cfg["live"]
         mine = [t for t in self.state["settled"] if bool(t.get("live")) == live]
-        return {"settings": cfg, "has_key": bool(self.cfg["api_key"]),
-                "has_kalshi": bool(self.cfg["kalshi_key_id"] and self.cfg["kalshi_private_key"]),
+        return {"settings": cfg, "has_key": bool(self.anthropic_key()),
+                "has_kalshi": all(self.kalshi_keys()),
+                "main_bot_key": all(self.kalshi_keys()) and not (self.cfg["kalshi_key_id"] and self.cfg["kalshi_private_key"]),
                 "status": self.status, "busy": self.busy, "live": live,
                 "equity": self.live_cash if live else self.equity(), "halted": self.halted(),
                 "spent": self.spent_today(), "open": [{k: v for k, v in p.items() if k != "fc"} for p in self.state["open"]],

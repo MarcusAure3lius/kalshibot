@@ -62,7 +62,9 @@ async def forecast(llm, session, snapshot, notes, bull, bear, horizon, lessons, 
 async def decide(llm, session, notes, summary, candidates, holdings, lessons, minutes):
     options = "\n".join(
         f"[{i}] buy {c['side'].upper()} above ${c['strike']:,.0f} at {c['ask']:.2f} (our estimate "
-        f"{c['p']:.2f}, edge after fee {c['edge'] * 100:+.1f} cents)" for i, c in enumerate(candidates)) or "none"
+        f"{c['p']:.2f}, "
+        + (f"options market says {c['options']:.2f}, " if c.get("options") is not None else "")
+        + f"edge after fee {c['edge'] * 100:+.1f} cents)" for i, c in enumerate(candidates)) or "none"
     held = "\n".join(f"id={h['id']}: {h['side'].upper()} above ${h['strike']:,.0f}, paid {h['entry']:.2f}, "
                      f"sells now for {h['bid']:.2f}, our estimate {h['p']:.2f}" for h in holdings) or "none"
     return await llm.ask(session, HOUSE, (

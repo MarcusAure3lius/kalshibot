@@ -84,6 +84,14 @@ def test_full_thought_buys_on_paper_and_logs_why(tmp_path, monkeypatch):
 
     monkeypatch.setattr(llm.LLM, "ask", fake_ask)
     monkeypatch.setattr(feeds, "snapshot", snap)
+
+    async def rows(session, kind):
+        return [], 36
+
+    async def opts(session, spot, close):
+        return {"expiry": close, "smile": [[95000, 0.5], [100700, 0.5], [105000, 0.5]]}
+    monkeypatch.setattr(feeds, "regime_candles", rows)
+    monkeypatch.setattr(feeds, "options", opts)
     async def vol(session):
         return 0.0003
 
@@ -259,3 +267,55 @@ def test_the_watcher_sells_what_is_overpriced_only_after_two_looks(tmp_path, mon
     assert m.state["open"]
     asyncio.run(m.fast_check(None))
     assert not m.state["open"] and m.state["settled"][-1]["how"] == "sold above our value"
+
+
+def test_options_give_odds_for_each_strike():
+    smile = [[45000, 0.6], [50000, 0.5], [55000, 0.6]]
+    at = calc.option_prob(smile, 50000, 50000, 86400)
+    assert 0.4 < at < 0.6
+    assert calc.option_prob(smile, 50000, 48000, 86400) > at > calc.option_prob(smile, 50000, 52000, 86400)
+    assert calc.option_prob(None, 50000, 50000, 86400) is None
+
+
+def test_options_use_the_nearest_expiry_with_time_left():
+    from mind import feeds
+    now = feeds.ts("2026-12-27T18:00:00Z")
+    rows = [{"instrument_name": f"BTC-{day}-{k}-C", "mark_iv": iv}
+            for day, iv in (("28DEC26", 50), ("8JAN27", 70)) for k in (48000, 50000, 52000)]
+    got = feeds.parse_options(rows, 50000, now + 3600, now)
+    assert got["expiry"] == feeds.ts("2026-12-28T08:00:00Z") and got["smile"][0] == [48000.0, 0.5]
+
+
+def test_market_type():
+    def rows(closes):
+        return [[i, c, c, c, c, 1] for i, c in enumerate(closes)]
+    flat = [100 + (i % 2) * 0.1 for i in range(100)]
+    assert calc.regime(rows(flat), 20) == "choppy"
+    assert calc.regime(rows(flat[:80] + [100 + i * 0.1 for i in range(20)]), 20) == "trending up"
+    assert calc.regime(rows(flat[:80] + [100 + (i % 2) for i in range(20)]), 20) == "jumpy"
+
+
+def test_main_bot_kalshi_key_is_used_but_never_copied(tmp_path):
+    m = core.Mind(str(tmp_path / "data"))
+    m.home = str(tmp_path)
+    assert m.kalshi_keys() == ("", "")
+    (tmp_path / "keys").mkdir()
+    (tmp_path / "keys" / "kalshi_private_key.pem").write_text("PRIVATE")
+    (tmp_path / "settings.json").write_text('{"KALSHI_KEY_ID": "abc"}')
+    assert m.kalshi_keys() == ("abc", "PRIVATE")
+    m.configure({"min_edge": 0.05})
+    assert "PRIVATE" not in (tmp_path / "data" / "settings.json").read_text()
+    assert m.view()["main_bot_key"] and "PRIVATE" not in str(m.view())
+    assert m.cfg["live"] is False
+
+
+def test_options_count_less_near_the_close(tmp_path):
+    m = core.Mind(str(tmp_path))
+    smile = [[95000, 0.6], [100000, 0.6], [105000, 0.6]]
+    learned = calc.learn([])
+    ai = calc.calibrate(calc.prob_above(quantiles(100000), 100500), learned)
+
+    def pull(seconds):
+        p, opt = m.model_prob(quantiles(100000), 100500, 100000, seconds, smile, learned)
+        return (p - ai) / (opt - ai)
+    assert abs(pull(24 * 3600) - 0.33) < 1e-6 and pull(3600) < 0.03

@@ -156,3 +156,58 @@ def record(settled, score):
         verdict = f"Ahead of Kalshi and profitable over {n} trades. That can still be luck."
     return {"trades": n, "wins": sum(t["pnl"] > 0 for t in settled), "pnl": total, "worst_drop": drop,
             "curve": curve[-200:], "verdict": verdict}
+
+
+# ---- options prices ----
+def smile_iv(smile, strike):
+    """Implied volatility at a strike: straight lines between listed strikes, flat beyond the ends."""
+    if strike <= smile[0][0]:
+        return smile[0][1]
+    for (k0, v0), (k1, v1) in zip(smile, smile[1:]):
+        if strike <= k1:
+            return v0 + (v1 - v0) * (strike - k0) / (k1 - k0)
+    return smile[-1][1]
+
+
+def option_prob(smile, spot, strike, seconds):
+    """The options market's P(price > strike) after `seconds`. smile: [[strike, iv as a fraction]].
+
+    This is the price of a digital option, including the slope of the smile.
+    """
+    if not smile or len(smile) < 3 or not spot or strike <= 0:
+        return None
+    t = max(seconds, 60) / (365 * 86400)
+    iv = smile_iv(smile, strike)
+    spread = iv * math.sqrt(t)
+    if spread <= 0:
+        return None
+    d1 = (math.log(spot / strike) + 0.5 * iv * iv * t) / spread
+    step = spot * 0.005
+    slope = (smile_iv(smile, strike + step) - smile_iv(smile, strike - step)) / (2 * step)
+    return clamp(N.cdf(d1 - spread) - spot * N.pdf(d1) * math.sqrt(t) * slope, 0.02, 0.98)
+
+
+# ---- market type ----
+def regime(rows, recent):
+    """What kind of market this is: "jumpy", "trending up", "trending down", "quiet" or "choppy".
+
+    rows: candles oldest first [time, low, high, open, close, volume]; `recent` of them are "now",
+    all of them are "usual".
+    """
+    closes = [r[4] for r in rows]
+    if len(closes) < recent * 2:
+        return None
+    moves = [math.log(b / a) for a, b in zip(closes, closes[1:])]
+
+    def size(m):
+        return math.sqrt(sum(x * x for x in m) / len(m))
+
+    usual = size(moves)
+    ratio = size(moves[-recent:]) / usual if usual else 1.0
+    path = sum(abs(x) for x in moves[-recent:])
+    net = sum(moves[-recent:])
+    if ratio >= 1.6:
+        return "jumpy"
+    if path and abs(net) / path >= 0.35:
+        return "trending up" if net > 0 else "trending down"
+    return "quiet" if ratio <= 0.6 else "choppy"
