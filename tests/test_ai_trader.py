@@ -32,7 +32,7 @@ for _n in NAMES:
 
 def settings(tmp_path, **over):
     over = {"maker_fee": 0.0002, "taker_fee": 0.0005, **over}
-    return dataclasses.replace(config.load({}), db_path=str(tmp_path / "t.db"), entry_timeout=0.05, **over)
+    return dataclasses.replace(config.load({"TRADE_STYLE": over.pop("style", "careful")}), db_path=str(tmp_path / "t.db"), entry_timeout=0.05, **over)
 
 
 def decision(action="BUY", **over):
@@ -422,3 +422,19 @@ def test_page(tmp_path):
             assert (await c.get("/trader")).status == 200
         assert r.values()["ANTHROPIC_API_KEY"] == "sk-ant-secret"
     asyncio.run(go())
+
+
+def test_trading_often_by_default_keeps_the_safety_limits(tmp_path):
+    cfg = config.load({"MIN_CONFIDENCE": "0.6", "MIN_REWARD_TO_FEES": "3"})       # an older settings file
+    assert cfg.style == "often" and cfg.min_confidence == 0.4 and cfg.min_reward_to_fees == 1
+    d = decision(confidence_score=0.45, suggested_stop_atr_multiplier=1.0)
+    ok = risk.evaluate(d, 50000, 300, 0.0001, 1000, cfg)
+    assert ok.approved and ok.risk <= 10.0001
+    for blocked in ({"halted": True}, {"position_open": True}):
+        assert not risk.evaluate(d, 50000, 300, 0.0001, 1000, cfg, **blocked).approved
+    assert not risk.evaluate(d, 50000, 300, 0.0006, 1000, cfg).approved
+    often = ai_agent.system_prompt(cfg)
+    assert "DEFAULT TO INACTION" not in often and "2. REGIME FIRST" in often and '"action"' in often
+    careful = config.load({"TRADE_STYLE": "careful"})
+    assert ai_agent.system_prompt(careful) == ai_agent.SYSTEM and careful.min_confidence == 0.6
+    assert "lean_by_rules" not in ai_agent.build_prompt({"structure_1h": {"atr_pct": 0.006}, "lean_by_rules": "BUY"}, careful)

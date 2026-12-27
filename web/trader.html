@@ -102,7 +102,7 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <section class="p" style="grid-column:1/7"><div class="ph"><i></i>OPEN POSITION</div><div class="pb" id="position"></div></section>
 <section class="p" style="grid-column:7/13"><div class="ph"><i></i>FINISHED TRADES</div><div class="pb"><div class="scroll" id="closed"></div></div></section>
 <section class="p c-log"><div class="ph"><i></i>HOURLY DECISIONS</div><div class="pb"><div class="log" id="log"></div></div></section>
-<section class="p c-status"><div class="ph"><i></i>SETTINGS</div><div class="pb mut">Settings are in this file. Stop the bot, edit it, then start again:<br><span class="cy" id="env"></span></div></section>
+<section class="p c-status"><div class="ph"><i></i>SETTINGS</div><div class="pb mut">Settings are in this file. Stop the bot, edit it, then start again. TRADE_STYLE=careful goes back to waiting for strong setups:<br><span class="cy" id="env"></span></div></section>
 </main><script>
 const $=id=>document.getElementById(id);let S=null;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -113,7 +113,7 @@ if(!r.ok)alert(r.error);await load();return r}
 function draw(a){const c=$("curve"),w=c.width=c.clientWidth*devicePixelRatio,h=c.height=90*devicePixelRatio,x=c.getContext("2d");c.style.height="90px";if(a.length<2)return;
 const lo=Math.min(...a),hi=Math.max(...a),r=hi-lo||1;x.strokeStyle=a[a.length-1]>=a[0]?"#14E58E":"#FF4D61";x.lineWidth=1.5*devicePixelRatio;x.beginPath();a.forEach((v,i)=>x.lineTo(i/(a.length-1)*w,h-4-(v-lo)/r*(h-8)));x.stroke()}
 function render(){
-  $("sub").textContent="AI BOT // "+S.symbol+" 1H // "+S.exchange.toUpperCase();
+  $("sub").textContent="AI BOT // "+S.symbol+" 1H // "+S.exchange.toUpperCase()+" // "+S.style.toUpperCase();
   $("mode").textContent=S.mode==="live"?"REAL MONEY":"PAPER";$("mode").className="v "+(S.mode==="live"?"neg":"cy");
   $("equity").textContent=S.equity==null?"–":usd(S.equity);
   $("pnl").textContent=(S.totals.pnl>0?"+":"")+usd(S.totals.pnl);$("pnl").className="v "+cls(S.totals.pnl);

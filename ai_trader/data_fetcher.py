@@ -80,6 +80,11 @@ def classify(price, day_ema50, row):
     return "RANGING"
 
 
+def lean(close, ema20, can_short):
+    """The simple rule behind TRADE_STYLE=often. Price is above its 20-hour average about half the time."""
+    return "BUY" if close > ema20 else "SELL" if can_short else "WAIT"
+
+
 class DataFetcher:
     def __init__(self, cfg, exchange=None, derivatives=None):
         self.cfg = cfg
@@ -175,6 +180,7 @@ class DataFetcher:
                              "lower_lows": bool(h["lower_lows"]), "bollinger_width": r(h["bb_width"], 4),
                              "bollinger_width_percentile": r(h["bb_rank"]), "volume_vs_20_period_average": r(h["vol_ratio"])},
             "regime_by_rules": classify(price, d["ema50"], h),
+            "lean_by_rules": lean(h["close"], h["ema20"], self.cfg.can_short),
             "order_book": {k: r(v, 6) for k, v in book.items()},
             "derivatives": {k: r(v, 6) for k, v in self.derivatives().items()},
             "last_24_candles_1h": [[time.strftime("%d %H:%M", time.gmtime(x.time / 1000)), r(x.open, 0), r(x.high, 0),

@@ -45,7 +45,7 @@ def download(exchange, symbol, days, timeframe="1h", refresh=False):
     return df
 
 
-def prepare(df):
+def prepare(df, style="careful", can_short=False):
     """Indicators on closed candles, plus the daily EMA known at that moment (never the unfinished day)."""
     out = add_indicators(df)
     days = df.assign(day=(df["time"] // 86400_000)).groupby("day")["close"].last()
@@ -56,6 +56,8 @@ def prepare(df):
     up = (out["close"] > out["day_ema50"]) & (out["adx"] > 25) & out["higher_highs"] & (out["atr_ratio"] <= 2)
     down = (out["close"] < out["day_ema50"]) & (out["adx"] > 25) & out["lower_lows"] & (out["atr_ratio"] <= 2)
     out["signal"] = np.where(up, 1, np.where(down, -1, 0))
+    if style == "often":
+        out["signal"] = np.where(out["close"] > out["ema20"], 1, -1 if can_short else 0)
     return out
 
 
@@ -160,15 +162,24 @@ def main():
     p.add_argument("--maker", type=float, help="maker fee, e.g. 0.004")
     p.add_argument("--taker", type=float, help="taker fee, e.g. 0.008")
     p.add_argument("--shorts", action="store_true", help="also allow short trades")
+    p.add_argument("--style", choices=("often", "careful"), help="defaults to TRADE_STYLE")
     a = p.parse_args()
-    cfg = config.load()
+    cfg = config.load({**config.dotenv_values(config.ENV_FILE), **({"TRADE_STYLE": a.style} if a.style else {})})
     cfg = dataclasses.replace(cfg, market_type="swap" if a.shorts else cfg.market_type,
                               maker_fee=cfg.maker_fee if a.maker is None else a.maker,
                               taker_fee=cfg.taker_fee if a.taker is None else a.taker)
-    d = prepare(download(a.exchange, a.symbol, a.days))
-    trades, curve, chosen, blocked = walk_forward(d, cfg, a.train, a.test)
+    d = prepare(download(a.exchange, a.symbol, a.days), cfg.style, cfg.can_short)
+    if cfg.style == "often":                          # fixed rules: nothing to choose, so no training periods
+        params = dict(stop=config.OFTEN["stop"], rr=config.OFTEN["rr"], volume=0)
+        trades, curve, _, blocked = simulate(d, params, cfg, 60 * 24)
+        print(f"Style: often. The rule says trade in {(d['signal'][60 * 24:] != 0).mean():.0%} of hours; "
+              f"{len(trades) / max(1, len(curve) / 24):.1f} trades a day.")
+        chosen = []
+    else:
+        trades, curve, chosen, blocked = walk_forward(d, cfg, a.train, a.test)
     print(f"{a.symbol} on {a.exchange}, {len(d)} hourly candles. Fees {cfg.maker_fee:.3%} maker, {cfg.taker_fee:.3%} taker.")
-    print(f"Unseen test periods: {len(chosen)}; sat out {sum(c is None for c in chosen)} because no settings worked in training.")
+    if chosen:
+        print(f"Unseen test periods: {len(chosen)}; sat out {sum(c is None for c in chosen)} because no settings worked in training.")
     for k, v in stats(trades, curve, 1000.0).items():
         print(f"  {k:18} {v}")
     print(f"  {'blocked_by_risk':18} {blocked}")

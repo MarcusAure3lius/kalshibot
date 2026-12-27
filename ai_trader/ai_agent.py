@@ -48,6 +48,19 @@ RULES OF REASONING:
 }"""
 
 
+# TRADE_STYLE=often: same job and answer format, but acting is the default instead of waiting.
+SYSTEM_OFTEN = SYSTEM.replace(
+    SYSTEM[SYSTEM.index("Your primary mandate"):SYSTEM.index("2. REGIME FIRST")],
+    f"""Your mandate is to trade actively: enter on about half of your checks.
+
+RULES OF REASONING:
+1. DEFAULT TO THE LEAN: `lean_by_rules` in the snapshot is your default action. Take it even when trend, volume and positioning do not all agree. Go against it, or WAIT, only for a specific, serious reason in this data, and name that reason. Use a stop multiplier of {config.OFTEN["stop"]} and a reward ratio of {config.OFTEN["rr"]} unless the chart clearly calls for others. Report confidence honestly.
+""").replace(
+    SYSTEM[SYSTEM.index("3. CONTEXT"):SYSTEM.index("4. STRICT JSON")],
+    """3. CONTEXT: Funding, the order book, a ranging market and high volatility are risks to list in key_risk_factors. On their own they are not reasons to wait.
+""")
+
+
 class BadAnswer(Exception):
     pass
 
@@ -57,7 +70,14 @@ def wait(reason):
             "suggested_target_rr_ratio": 2.5, "key_risk_factors": [], "reasoning": reason, "error": True}
 
 
+def system_prompt(cfg):
+    return SYSTEM_OFTEN if cfg.style == "often" else SYSTEM
+
+
 def build_prompt(snapshot, cfg):
+    snapshot = dict(snapshot)
+    if cfg.style != "often":
+        snapshot.pop("lean_by_rules", None)
     limits = {
         "can_go_short": cfg.can_short,
         "minimum_target_distance_pct": round(risk_engine.fee_hurdle(cfg) * 100, 3),
@@ -108,7 +128,7 @@ class AIAgent:
         import anthropic
         self.client = self.client or anthropic.Anthropic(api_key=self.cfg.ai_key, timeout=120, max_retries=config.RETRIES - 1)
         r = self.client.messages.create(
-            model=self.cfg.ai_model, max_tokens=8000, system=SYSTEM, messages=[{"role": "user", "content": prompt}],
+            model=self.cfg.ai_model, max_tokens=8000, system=system_prompt(self.cfg), messages=[{"role": "user", "content": prompt}],
             output_config={"format": {"type": "json_schema", "schema": SCHEMA}})
         if r.stop_reason != "end_turn":
             raise BadAnswer(f"the model stopped early ({r.stop_reason})")
@@ -118,7 +138,7 @@ class AIAgent:
         import openai
         self.client = self.client or openai.OpenAI(api_key=self.cfg.ai_key, timeout=120, max_retries=config.RETRIES - 1)
         ask = dict(model=self.cfg.ai_model,
-                   messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": prompt}],
+                   messages=[{"role": "system", "content": system_prompt(self.cfg)}, {"role": "user", "content": prompt}],
                    response_format={"type": "json_schema",
                                     "json_schema": {"name": "decision", "strict": True, "schema": SCHEMA}})
         try:

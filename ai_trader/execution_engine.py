@@ -470,7 +470,7 @@ class ExecutionEngine:
                 break
             best = (bid if side == "buy" else ask) if patient else \
                 ask * (1 + self.cfg.max_slippage) if side == "buy" else bid * (1 - self.cfg.max_slippage)
-            if abs(best - plan.entry) > 0.25 * abs(plan.entry - plan.stop):
+            if abs(best - plan.entry) > (0.5 if self.cfg.style == "often" else 0.25) * abs(plan.entry - plan.stop):
                 problem = "the price moved away"
                 break
             if not patient and abs(plan.target - plan.entry) < self.cfg.min_reward_to_fees * 2 * self.cfg.taker_fee * best:

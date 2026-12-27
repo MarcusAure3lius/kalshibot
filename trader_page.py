@@ -95,7 +95,8 @@ class Runner:
         mode = "live" if v.get("PAPER_TRADING", "").strip().lower() == "false" else "paper"
         provider = v.get("AI_PROVIDER", "anthropic").strip().lower() or "anthropic"
         out = {"running": self.running(), "stopping": self.stopping and self.running(), "problem": self.problem(),
-               "mode": mode, "exchange": v.get("EXCHANGE", ""), "symbol": v.get("SYMBOL", ""), "provider": provider,
+               "mode": mode, "exchange": v.get("EXCHANGE", ""), "symbol": v.get("SYMBOL", ""),
+               "style": v.get("TRADE_STYLE", "").strip().lower() or "often", "provider": provider,
                "has_key": bool(v.get(f"{provider.upper()}_API_KEY", "").strip()), "env_path": self.env, "status": "Off",
                "kill_until": 0, "last_check": None, "last_error": None, "last_event": None, "position": None,
                "equity": None, "curve": [], "closed": [], "decisions": [], "totals": {"n": 0, "wins": 0, "pnl": 0}}

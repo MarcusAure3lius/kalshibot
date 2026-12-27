@@ -1,6 +1,6 @@
 """Every setting, read from trader_data/.env and checked before anything runs."""
 import os
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from dotenv import dotenv_values
 
@@ -19,6 +19,7 @@ PARTIAL_SHARE = 0.5
 STOP_RANGE = (0.5, 5.0)             # ATR multipliers the AI may ask for
 TARGET_RANGE = (1.0, 10.0)          # reward-to-risk ratios the AI may ask for
 PAPER_SLIPPAGE = 0.0002
+OFTEN = {"min_confidence": 0.40, "min_reward_to_fees": 1.0, "stop": 1.0, "rr": 2.5}   # used when TRADE_STYLE=often
 DEFAULT_FEES = {"kraken": (0.0040, 0.0080), "coinbase": (0.0060, 0.0120), "bybit": (0.0002, 0.00055)}
 
 
@@ -32,6 +33,7 @@ class Config:
     paper_start: float
     exchange: str
     symbol: str
+    style: str
     market_type: str
     api_key: str = field(repr=False)
     api_secret: str = field(repr=False)
@@ -106,6 +108,7 @@ def load(values=None):
     if market_type == "swap" and ":" not in symbol:
         symbol += ":" + symbol.split("/")[1]
     maker, taker = DEFAULT_FEES[exchange]
+    style = choice("TRADE_STYLE", "often", ("often", "careful"))
     provider = choice("AI_PROVIDER", "anthropic", ("anthropic", "openai"))
     ai_key = text("ANTHROPIC_API_KEY" if provider == "anthropic" else "OPENAI_API_KEY")
     model = text("AI_MODEL", "claude-sonnet-5-6" if provider == "anthropic" else "")
@@ -115,7 +118,7 @@ def load(values=None):
     if not paper and not (key and secret):
         problems.append("Real money needs EXCHANGE_API_KEY and EXCHANGE_API_SECRET")
     cfg = Config(
-        paper=paper, paper_start=number("PAPER_START_BALANCE", "1000", 10, 1e9), exchange=exchange, symbol=symbol,
+        paper=paper, paper_start=number("PAPER_START_BALANCE", "1000", 10, 1e9), exchange=exchange, symbol=symbol, style=style,
         market_type=market_type, api_key=key, api_secret=secret,
         maker_fee=number("MAKER_FEE", str(maker), 0, 0.02), taker_fee=number("TAKER_FEE", str(taker), 0, 0.02),
         fees_from_env=bool(text("MAKER_FEE") and text("TAKER_FEE")),
@@ -133,6 +136,8 @@ def load(values=None):
         db_path=os.path.join(DATA_DIR, "bot_state.db"))
     if problems:
         raise ConfigError("; ".join(problems))
+    if style == "often":
+        cfg = replace(cfg, min_confidence=OFTEN["min_confidence"], min_reward_to_fees=OFTEN["min_reward_to_fees"])
     return cfg
 
 
