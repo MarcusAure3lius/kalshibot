@@ -88,7 +88,7 @@ def lean(close, ema20, can_short):
 class DataFetcher:
     def __init__(self, cfg, exchange=None, derivatives=None):
         self.cfg = cfg
-        self.ex = exchange or make_exchange(cfg.exchange, market_type=cfg.market_type)
+        self.ex = exchange or make_exchange(cfg.data_exchange, market_type=cfg.market_type)
         # Spot exchanges have no funding rate, so it is read from OKX's public perpetual market.
         self.deriv = derivatives if derivatives is not None else make_exchange("okx", market_type="swap")
 

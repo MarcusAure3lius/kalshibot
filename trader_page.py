@@ -15,6 +15,9 @@ from aiohttp import web
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FOLDER = os.path.join(ROOT, "ai_trader")
 LOCAL = ("127.0.0.1", "localhost", "[::1]")
+sys.path.insert(0, FOLDER)
+import kalshi_client as _kalshi_client          # noqa: E402  (ai_trader's own, key/paper-only reads)
+sys.path.remove(FOLDER)
 
 
 class Charts:
@@ -44,16 +47,17 @@ class Charts:
         """Runs in a thread. Raises when there is nothing at all to show."""
         import ccxt
         with self.lock:
-            if self.key != (exchange, symbol, swap):
-                if exchange not in ("kraken", "coinbase", "bybit"):
+            chart_exchange = "kraken" if exchange == "kalshi" else exchange
+            if self.key != (chart_exchange, symbol, swap):
+                if chart_exchange not in ("kraken", "coinbase", "bybit"):
                     raise ValueError("EXCHANGE in the settings file isn't one the bot knows.")
                 if swap and ":" not in symbol:
                     symbol_ = symbol + ":" + symbol.split("/")[-1]
                 else:
                     symbol_ = symbol
-                self.ex = getattr(ccxt, exchange)({"enableRateLimit": True, "timeout": 10000})
+                self.ex = getattr(ccxt, chart_exchange)({"enableRateLimit": True, "timeout": 10000})
                 self.ex.requests_trust_env = self.ex.session.trust_env = True
-                self.key, self.symbol, self.cache = (exchange, symbol, swap), symbol_, {}
+                self.key, self.symbol, self.cache = (chart_exchange, symbol, swap), symbol_, {}
             self.error = ""
             out = {"price": self._get("price", 4, lambda: float(self.ex.fetch_ticker(self.symbol)["last"]))}
             for name, (tf, count, keep) in self.SERIES.items():
@@ -120,7 +124,10 @@ class Runner:
             v = self.values()
             if confirm != "REAL":
                 raise ValueError("Real money needs your confirmation.")
-            if not (v.get("EXCHANGE_API_KEY", "").strip() and v.get("EXCHANGE_API_SECRET", "").strip()):
+            if (v.get("EXCHANGE", "").strip().lower() or "kalshi") == "kalshi":
+                if not _kalshi_client.has_saved_key():
+                    raise ValueError("Save a Kalshi API key on the main bot's Settings page first.")
+            elif not (v.get("EXCHANGE_API_KEY", "").strip() and v.get("EXCHANGE_API_SECRET", "").strip()):
                 raise ValueError("Save your exchange key first.")
         elif mode != "paper":
             raise ValueError("unknown mode")
@@ -214,13 +221,15 @@ class Runner:
     def view(self, mode="paper"):
         v = self.values()
         provider = v.get("AI_PROVIDER", "anthropic").strip().lower() or "anthropic"
+        exchange = v.get("EXCHANGE", "").strip().lower() or "kalshi"
         out = {"running": self.running(), "stopping": self.stopping and self.running(), "problem": self.problem(),
-               "mode": mode, "running_mode": self.mode if self.running() else None,
+               "mode": mode, "running_mode": self.mode if self.running() else None, "is_kalshi": exchange == "kalshi",
                "has_exchange_key": bool(v.get("EXCHANGE_API_KEY", "").strip() and v.get("EXCHANGE_API_SECRET", "").strip()),
-               "most": v.get("LIVE_MAX_DOLLARS", "").strip() or "50", "exchange": v.get("EXCHANGE", ""), "symbol": v.get("SYMBOL", ""),
+               "has_kalshi_key": _kalshi_client.has_saved_key(),
+               "most": v.get("LIVE_MAX_DOLLARS", "").strip() or "50", "exchange": exchange, "symbol": v.get("SYMBOL", ""),
                "style": v.get("TRADE_STYLE", "").strip().lower() or "often", "provider": provider,
                "has_key": bool(v.get(f"{provider.upper()}_API_KEY", "").strip()), "env_path": self.env, "status": "Off",
-               "kill_until": 0, "last_check": None, "last_error": None, "last_event": None, "position": None,
+               "kill_until": 0, "last_check": None, "last_error": None, "last_event": None, "position": None, "checks": [],
                "equity": None, "account": None, "start_balance": v.get("PAPER_START_BALANCE", "") or "1000", "curve": [], "closed": [], "decisions": [], "totals": {"n": 0, "wins": 0, "pnl": 0}}
         path = os.path.join(self.data, "bot_state.db")
         if not os.path.exists(path):
@@ -233,6 +242,7 @@ class Runner:
             out["kill_until"] = (kv.get("kill") or {}).get("halt_until", 0)
             for k in ("last_check", "last_error", "last_event", "account"):
                 out[k] = kv.get(k)
+            out["checks"] = kv.get("checks") or []
             rows = db.execute("SELECT ts, equity FROM equity WHERE mode=? ORDER BY ts DESC LIMIT 10000", (mode,)).fetchall()
             if rows:
                 out["equity"] = rows[0][1]

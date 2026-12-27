@@ -89,6 +89,8 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 .rc .t{font-size:30px;font-weight:800;text-shadow:0 0 18px #000}.rc .l{font-size:10px;letter-spacing:.14em;color:var(--muted)}.rc .d{font-size:14px;font-weight:700;margin-top:2px}
 .c-dial{grid-column:1/5}.c-chart{grid-column:5/13}.c-chart .pb{min-height:310px}.c-chart canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)}
 .money{display:grid;grid-template-columns:auto auto;gap:4px 16px;margin-top:10px}.money span{color:var(--muted)}.money b{text-align:right}
+.chk{display:flex;gap:8px;padding:4px 0;border-top:1px solid var(--line);align-items:baseline}.chk:first-child{border-top:0}
+.chk b{min-width:14px}.chk .lb{min-width:230px}.chk .dt{color:var(--muted)}
 @media(max-width:900px){.c-chart .pb{min-height:260px}}
 </style></head><body>
 <header class="bar">
@@ -106,12 +108,14 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <section class="p c-status"><div class="ph"><i></i>STATUS</div><div class="pb"><div id="status">Loading…</div><div class="mut" id="last"></div><div class="neg" id="warn"></div>
 <div class="row" id="keyRow" hidden><input id="key" type="password" autocomplete="off" aria-label="AI key" style="width:320px"><button class="btn" id="saveKey">SAVE AI KEY</button></div></div></section>
 <section class="p c-status" id="livePanel" hidden><div class="ph"><i style="background:var(--down);box-shadow:0 0 6px var(--down)"></i>REAL MONEY SETUP</div><div class="pb">
-<div class="form"><label>Exchange <select id="lx"><option value="kraken">Kraken</option><option value="coinbase">Coinbase</option></select></label>
+<div id="kalshiNote" hidden>Trades Kalshi's hourly BTC "above $X" contracts, using the Kalshi API key already saved on the <a class="cy" href="/" style="text-decoration:none">main bot's Settings page</a>. <span id="kalshiKeyNote"></span></div>
+<div id="exchangeSetup"><div class="form"><label>Exchange <select id="lx"><option value="kraken">Kraken</option><option value="coinbase">Coinbase</option></select></label>
 <label>What you hold there <select id="lp"><option value="BTC/USD">US dollars (BTC/USD)</option><option value="BTC/USDT">USDT (BTC/USDT)</option></select></label>
 <label>API key <input id="lk" type="password" autocomplete="off"></label>
 <label>API secret (private key) <input id="ls" type="password" autocomplete="off"></label>
 <label>Most per trade ($) <input id="lm" type="number" min="5" step="5"></label></div>
-<div class="row"><button class="btn" id="liveSave">SAVE</button><button class="btn" id="liveTest">TEST KEY</button><span id="liveNote" class="mut" role="status">On the exchange, let the key see balances and orders and place and cancel orders. Leave withdrawals off.</span></div></div></section>
+<div class="row"><button class="btn" id="liveSave">SAVE</button><button class="btn" id="liveTest">TEST KEY</button><span id="liveNote" class="mut" role="status">On the exchange, let the key see balances and orders and place and cancel orders. Leave withdrawals off.</span></div></div></div></section>
+<section class="p c-status"><div class="ph"><i></i>WHAT IT'S CHECKING<span class="r" id="checksWhen"></span></div><div class="pb"><div id="checks" class="scroll"></div></div></section>
 <section class="p c-dial"><div class="ph"><i></i><span id="acctName">ACCOUNT</span></div><div class="pb num"><div class="big" id="total">–</div><div class="money"><span>Cash</span><b id="cash">–</b><span>In Bitcoin</span><b id="inbtc">–</b><span>Open trade</span><b id="openpnl">–</b></div></div></section>
 <section class="p c-chart"><div class="ph"><i></i>ACCOUNT VALUE OVER TIME</div><div class="pb" style="min-height:110px"><canvas id="curve"></canvas></div></section>
 <section class="p c-dial"><div class="ph"><i></i>1 HOUR RADAR<span class="r">ring = hour open</span></div><div class="pb"><div class="radar-wrap"><canvas id="radarH" aria-label="Bitcoin price this hour against its opening price"></canvas><canvas id="fxH" aria-hidden="true"></canvas><div class="rc num"><div class="l">CLOSES IN</div><div class="t" id="clockH">--:--</div><div class="d mut" id="deltaH">–</div></div></div></div></section>
@@ -158,7 +162,8 @@ function sweep(k){const G=geo[k];if(!G)return;const [c]=setup($("fx"+k)),t=now()
 function candles(k,rows,show,n,fmt){
   const [c,W,H]=setup($("chart"+k)),all=rows.map(r=>r.slice());if(!all.length)return;const L=all.at(-1);L[4]=P.price;L[2]=Math.max(L[2],P.price);L[3]=Math.min(L[3],P.price);
   const e=ema(all.map(r=>r[4]),n).slice(-show),v=all.slice(-show),x1=W-PR,b=H-18,w=x1/v.length,pos=S&&S.position&&S.position.status==="open"?S.position:null;
-  const lines=[];if(pos){lines.push(["ENTRY",pos.entry,C.cyan]);const l=pos.legs.filter(l=>!l.done);if(k==="H"&&l.length){lines.push(["STOP",l[0].stop,C.down]);l.forEach(q=>lines.push(["TARGET",q.target,C.up]))}}
+  const lines=[];if(pos&&pos.ticker){if(k==="H"){lines.push(["ENTRY",pos.entry_spot,C.cyan],["STOP",pos.stop,C.down],["TARGET",pos.target,C.up])}}
+  else if(pos){lines.push(["ENTRY",pos.entry,C.cyan]);const l=pos.legs.filter(l=>!l.done);if(k==="H"&&l.length){lines.push(["STOP",l[0].stop,C.down]);l.forEach(q=>lines.push(["TARGET",q.target,C.up]))}}
   let lo=Math.min(...v.map(r=>r[3]),...e),hi=Math.max(...v.map(r=>r[2]),...e);if(k==="H")for(const l of lines){lo=Math.min(lo,l[1]);hi=Math.max(hi,l[1])}
   const pad=(hi-lo)*.06;lo-=pad;hi+=pad;const y=q=>6+(hi-q)/(hi-lo)*(b-6);
   for(let i=0;i<=4;i++){const yy=Math.round(6+(b-6)*i/4)+.5;c.strokeStyle=C.grid;c.lineWidth=1;c.beginPath();c.moveTo(0,yy);c.lineTo(x1,yy);c.stroke();c.fillStyle=C.faint;c.fillText("$"+rnd(hi-(hi-lo)*i/4),x1+6,yy)}
@@ -171,7 +176,7 @@ function candles(k,rows,show,n,fmt){
 function market(){if(!P||!P.price)return;radar("H",P.minutes,3600,{n:12,big:3});radar("D",P.fives,86400,{n:24,big:6});
   candles("H",P.hours,72,20,d=>d.toLocaleString([],{weekday:"short",hour:"numeric"}));candles("D",P.days,90,50,d=>d.toLocaleDateString([],{month:"short",day:"numeric",timeZone:"UTC"}));money()}
 function money(){if(!S)return;const a=S.account,px=P&&P.price||(a&&a.price),paper=S.mode==="paper";$("acctName").textContent=paper?"PAPER ACCOUNT (PRETEND MONEY)":"REAL ACCOUNT";
-  const p=S.position,open=p&&p.status==="open"&&px?p.legs.filter(l=>!l.done).reduce((t,l)=>t+l.amount,0)*(px-p.entry)*(p.side==="long"?1:-1):null;
+  const p=S.position,open=!p||p.status!=="open"?null:p.ticker?null:px?p.legs.filter(l=>!l.done).reduce((t,l)=>t+l.amount,0)*(px-p.entry)*(p.side==="long"?1:-1):null;
   const cash=a?a.cash:paper?Number(S.start_balance):null,btc=a?a.btc:0,total=cash==null?null:a&&a.swap?cash:cash+btc*(px||0);
   $("total").textContent=$("equity").textContent=total==null?"–":usd(total);$("cash").textContent=cash==null?"–":usd(cash);$("inbtc").textContent=cash==null?"–":usd(btc*(px||0));
   $("openpnl").textContent=open==null?"None":(open>0?"+":"")+usd(open);$("openpnl").className=open==null?"mut":cls(open)}
@@ -182,7 +187,9 @@ function render(){
   $("sub").textContent="AI BOT // "+S.symbol+" 1H // "+S.exchange.toUpperCase()+" // "+S.style.toUpperCase();
   document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===tab)));
   const other=S.running&&S.running_mode!==tab;$("livePanel").hidden=tab!=="live";
-  if(!filled&&tab==="live"){filled=true;$("lx").value=S.exchange;$("lp").value=S.symbol;$("lm").value=S.most}
+  $("kalshiNote").hidden=!S.is_kalshi;$("exchangeSetup").hidden=S.is_kalshi;
+  $("kalshiKeyNote").textContent=S.has_kalshi_key?"A key is saved.":"No Kalshi key is saved yet.";
+  if(!filled&&tab==="live"&&!S.is_kalshi){filled=true;$("lx").value=S.exchange;$("lp").value=S.symbol;$("lm").value=S.most}
   $("lk").placeholder=$("ls").placeholder=S.has_exchange_key?"saved (paste to replace)":"";["lx","lp","lk","ls","lm","liveSave","liveTest"].forEach(i=>$(i).disabled=S.running);
   $("pnl").textContent=(S.totals.pnl>0?"+":"")+usd(S.totals.pnl);$("pnl").className="v "+cls(S.totals.pnl);
   $("trades").textContent=S.totals.n+" / "+S.totals.wins;
@@ -196,16 +203,21 @@ function render(){
   if((!S.running||other)&&S.position)w.push("A position is open while the bot is off. Its stop still counts, but nothing else is being managed.");
   $("warn").innerHTML=w.map(esc).join("<br>");$("keyRow").hidden=S.has_key;
   const p=S.position;$("position").innerHTML=!p?'<div class="mut">None.</div>':p.status==="entering"?"Placing an entry order.":
+    p.ticker?`<div><b class="${p.side==="yes"?"pos":"neg"}">${p.side.toUpperCase()}</b> ${p.count} contract${p.count===1?"":"s"} on <span class="cy">${esc(p.ticker)}</span> at ${(p.entry*100).toFixed(0)}&cent;</div>`+
+      `<div class="item">Strike ${usd(p.strike)}. Closes ${when(p.close_time)}.</div>`+
+      `<div class="item">Sells back early if BTC crosses stop ${usd(p.stop)} or target ${usd(p.target)}; otherwise held to settlement.</div>`:
     `<div><b class="${p.side==="long"?"pos":"neg"}">${p.side.toUpperCase()}</b> ${p.amount.toFixed(6)} BTC from ${usd(p.entry)}</div>`+p.legs.map((l,i)=>`<div class="item">Part ${i+1}: ${l.done?"closed ("+esc(l.exits.at(-1)?.how)+")":l.amount.toFixed(6)+" BTC, stop "+usd(l.stop)+", target "+usd(l.target)}</div>`).join("");
   $("closed").innerHTML=S.closed.map(t=>`<div class="item">${t.side.toUpperCase()} <span class="${cls(t.pnl)}">${t.pnl>0?"+":""}${usd(t.pnl)}</span> ${esc(t.how)}<div class="k">${when(t.t)}</div></div>`).join("")||'<div class="mut">None yet.</div>';
+  $("checks").innerHTML=S.checks.length?S.checks.map(c=>`<div class="chk"><b class="${c.ok?"pos":"neg"}">${c.ok?"OK":"NO"}</b><span class="lb">${esc(c.label)}</span><span class="dt">${esc(c.detail)}</span></div>`).join("")
+    :'<div class="mut">Checked once an hour, right after the AI gives its view.</div>';
   const open={};document.querySelectorAll("#log details").forEach(x=>open[x.dataset.t]=x.open);
   $("log").innerHTML=S.decisions.map(x=>`<div class="item"><b class="${x.error?"neg":x.action==="BUY"?"pos":x.action==="SELL"?"neg":"mut"}">${x.error?"ERROR":x.action}</b> ${x.error?"":esc(x.market_regime.replaceAll("_"," ")).toLowerCase()+", confidence "+Math.round(x.confidence_score*100)+"%"}<div>${esc(x.verdict)}</div><div class="k">${when(x.t)}</div>`+
     (x.error?"":`<details data-t="${x.t}" ${open[x.t]?"open":""}><summary>See its reasoning</summary><pre>${esc(x.reasoning)}${x.key_risk_factors.length?"\n\nRisks: "+esc(x.key_risk_factors.join("; ")):""}</pre></details>`)+"</div>").join("")||'<div class="mut">It decides once an hour, five seconds after the candle closes.</div>';
   $("env").textContent=S.env_path;draw(S.curve);money();
 }
 async function load(){try{if(!tab){const r=await fetch("/api/trader").then(r=>r.json());tab=r.running_mode||"paper"}const want=tab,r=await fetch("/api/trader?mode="+want).then(r=>r.json());if(want!==tab)return;S=r;render()}catch(e){$("status").textContent="The dashboard isn't responding."}}
-$("run").onclick=()=>{if(S.running)return post({action:"stop"});if(tab==="live"){if(!S.has_exchange_key)return alert("Save your exchange key first.");
-  if(!confirm("Trade REAL money on "+S.exchange+"?\n\nEach trade can put up to $"+S.most+" into Bitcoin. It buys and sells by itself until you press STOP."))return}post({action:"start",mode:tab,confirm:tab==="live"?"REAL":""})};
+$("run").onclick=()=>{if(S.running)return post({action:"stop"});if(tab==="live"){if(S.is_kalshi?!S.has_kalshi_key:!S.has_exchange_key)return alert(S.is_kalshi?"Save a Kalshi API key on the main bot's Settings page first.":"Save your exchange key first.");
+  if(!confirm("Trade REAL money on "+(S.is_kalshi?"Kalshi":S.exchange)+"?\n\nEach trade can put up to $"+S.most+" into "+(S.is_kalshi?"Kalshi contracts":"Bitcoin")+". It buys and sells by itself until you press STOP."))return}post({action:"start",mode:tab,confirm:tab==="live"?"REAL":""})};
 document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{tab=b.dataset.mode;load()});
 $("liveSave").onclick=async()=>{const r=await post({action:"live_settings",exchange:$("lx").value,symbol:$("lp").value,most:$("lm").value,key:$("lk").value,secret:$("ls").value});if(r.ok){$("lk").value=$("ls").value="";$("liveNote").textContent="Saved."}};
 $("liveTest").onclick=async()=>{$("liveNote").textContent="Checking…";const r=await post({action:"test_key"});$("liveNote").textContent=r.ok?r.message:r.error};

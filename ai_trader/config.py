@@ -4,6 +4,8 @@ from dataclasses import dataclass, field, replace
 
 from dotenv import dotenv_values
 
+import kalshi_client
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 # Kept outside this folder, so updating the bot never touches your keys or trade history.
 DATA_DIR = os.environ.get("TRADER_DATA_DIR") or os.path.join(os.path.dirname(HERE), "trader_data")
@@ -19,8 +21,11 @@ PARTIAL_SHARE = 0.5
 STOP_RANGE = (0.5, 5.0)             # ATR multipliers the AI may ask for
 TARGET_RANGE = (1.0, 10.0)          # reward-to-risk ratios the AI may ask for
 PAPER_SLIPPAGE = 0.0002
-OFTEN = {"min_confidence": 0.40, "min_reward_to_fees": 1.0, "stop": 1.0, "rr": 2.5}   # used when TRADE_STYLE=often
-DEFAULT_FEES = {"kraken": (0.0040, 0.0080), "coinbase": (0.0060, 0.0120), "bybit": (0.0002, 0.00055)}
+OFTEN = {"min_confidence": 0.40, "min_reward_to_fees": 1.0, "min_edge": 0.02, "max_kalshi_spread": 0.12,
+         "stop": 1.0, "rr": 2.5}   # used when TRADE_STYLE=often
+DEFAULT_FEES = {"kraken": (0.0040, 0.0080), "coinbase": (0.0060, 0.0120), "bybit": (0.0002, 0.00055), "kalshi": (0.0, 0.0)}
+KALSHI_SERIES = "KXBTCD"            # the main bot's hourly "BTC above $X" ladder
+KALSHI_FEE_RATE = 0.07              # Kalshi's standard quadratic taker fee: 0.07 * contracts * p * (1-p)
 
 
 class ConfigError(Exception):
@@ -45,6 +50,8 @@ class Config:
     halt_hours: float
     max_spread: float
     min_reward_to_fees: float
+    min_kalshi_edge: float
+    max_kalshi_spread: float
     max_notional: float
     max_dollars: float
     min_confidence: float
@@ -66,8 +73,19 @@ class Config:
         return "paper" if self.paper else "live"
 
     @property
+    def is_kalshi(self):
+        return self.exchange == "kalshi"
+
+    @property
     def can_short(self):
-        return self.market_type == "swap"
+        # On Kalshi, "short" is just buying the NO side of the same contract: always available.
+        return self.is_kalshi or self.market_type == "swap"
+
+    @property
+    def data_exchange(self):
+        """Spot BTC price/indicators always come from a real exchange's public data, even when
+        trading happens on Kalshi, since Kalshi has no 1h/1d candle history of its own to study."""
+        return "kraken" if self.is_kalshi else self.exchange
 
 
 def load(values=None):
@@ -99,7 +117,7 @@ def load(values=None):
         return v
 
     paper = choice("PAPER_TRADING", "true", ("true", "false")) != "false"
-    exchange = choice("EXCHANGE", "kraken", tuple(DEFAULT_FEES))
+    exchange = choice("EXCHANGE", "kalshi", tuple(DEFAULT_FEES))
     market_type = choice("MARKET_TYPE", "spot", ("spot", "swap"))
     if market_type == "swap" and exchange != "bybit":
         problems.append("MARKET_TYPE=swap only works with EXCHANGE=bybit")
@@ -116,7 +134,9 @@ def load(values=None):
     if not model:
         problems.append("AI_MODEL is needed when AI_PROVIDER=openai")
     key, secret = text("EXCHANGE_API_KEY"), text("EXCHANGE_API_SECRET").replace("\\n", "\n")
-    if not paper and not (key and secret):
+    if not paper and exchange == "kalshi" and not kalshi_client.has_saved_key():
+        problems.append("Real money needs a Kalshi API key saved on the main bot's Settings page first")
+    elif not paper and exchange != "kalshi" and not (key and secret):
         problems.append("Real money needs EXCHANGE_API_KEY and EXCHANGE_API_SECRET")
     cfg = Config(
         paper=paper, paper_start=number("PAPER_START_BALANCE", "1000", 10, 1e9), exchange=exchange, symbol=symbol, style=style,
@@ -127,6 +147,8 @@ def load(values=None):
         max_drawdown=number("DAILY_MAX_DRAWDOWN", "0.05", 0.005, 0.5),
         halt_hours=number("HALT_HOURS", "24", 1, 720), max_spread=number("MAX_SPREAD", "0.0005", 0.00001, 0.01),
         min_reward_to_fees=number("MIN_REWARD_TO_FEES", "3", 1, 20),
+        min_kalshi_edge=number("MIN_KALSHI_EDGE", "0.05", 0, 0.5),
+        max_kalshi_spread=number("MAX_KALSHI_SPREAD", "0.08", 0.01, 0.5),
         max_dollars=number("LIVE_MAX_DOLLARS", "50", 5, 1e6) if not paper else float("inf"),
         max_notional=number("MAX_NOTIONAL", "0.95", 0.01, 1.0),
         min_confidence=number("MIN_CONFIDENCE", "0.60", 0, 1),
@@ -139,7 +161,8 @@ def load(values=None):
     if problems:
         raise ConfigError("; ".join(problems))
     if style == "often":
-        cfg = replace(cfg, min_confidence=OFTEN["min_confidence"], min_reward_to_fees=OFTEN["min_reward_to_fees"])
+        cfg = replace(cfg, min_confidence=OFTEN["min_confidence"], min_reward_to_fees=OFTEN["min_reward_to_fees"],
+                     min_kalshi_edge=OFTEN["min_edge"], max_kalshi_spread=OFTEN["max_kalshi_spread"])
     return cfg
 
 

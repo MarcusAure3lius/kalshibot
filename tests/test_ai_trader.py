@@ -8,12 +8,13 @@ import time
 
 import pytest
 
-for lib in ("ccxt", "pandas", "ta", "dotenv", "requests"):
+for lib in ("ccxt", "pandas", "ta", "dotenv", "requests", "cryptography"):
     pytest.importorskip(lib)            # the updater runs these tests before new libraries are installed
 import ccxt  # noqa: E402
 
 FOLDER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "ai_trader")
-NAMES = ("config", "risk_engine", "data_fetcher", "ai_agent", "execution_engine", "main", "backtester")
+NAMES = ("config", "risk_engine", "data_fetcher", "ai_agent", "execution_engine", "main", "backtester",
+         "kalshi_client", "kalshi_engine")
 _before = {n: sys.modules.pop(n, None) for n in NAMES}          # the main bot has a config.py too
 sys.path.insert(0, FOLDER)
 import ai_agent  # noqa: E402
@@ -21,6 +22,8 @@ import backtester  # noqa: E402
 import config  # noqa: E402
 import data_fetcher  # noqa: E402
 import execution_engine as ee  # noqa: E402
+import kalshi_client  # noqa: E402
+import kalshi_engine  # noqa: E402
 import main as bot_main  # noqa: E402
 import risk_engine as risk  # noqa: E402
 sys.path.remove(FOLDER)
@@ -32,7 +35,8 @@ for _n in NAMES:
 
 def settings(tmp_path, **over):
     over = {"maker_fee": 0.0002, "taker_fee": 0.0005, **over}
-    return dataclasses.replace(config.load({"TRADE_STYLE": over.pop("style", "careful")}), db_path=str(tmp_path / "t.db"), entry_timeout=0.05, **over)
+    values = {"TRADE_STYLE": over.pop("style", "careful"), "EXCHANGE": over.pop("exchange", "kraken")}
+    return dataclasses.replace(config.load(values), db_path=str(tmp_path / "t.db"), entry_timeout=0.05, **over)
 
 
 def decision(action="BUY", **over):
@@ -161,8 +165,10 @@ def test_only_the_word_false_trades_real_money():
         with pytest.raises(config.ConfigError):
             config.load({"PAPER_TRADING": bad})
     with pytest.raises(config.ConfigError, match="EXCHANGE_API_KEY"):
+        config.load({"PAPER_TRADING": "False", "EXCHANGE": "kraken"})
+    with pytest.raises(config.ConfigError, match="Kalshi API key"):
         config.load({"PAPER_TRADING": "False"})
-    c = config.load({"PAPER_TRADING": "False", "EXCHANGE_API_KEY": "kk", "EXCHANGE_API_SECRET": "topsecret"})
+    c = config.load({"PAPER_TRADING": "False", "EXCHANGE": "kraken", "EXCHANGE_API_KEY": "kk", "EXCHANGE_API_SECRET": "topsecret"})
     assert not c.paper and "topsecret" not in repr(c)
 
 
@@ -413,6 +419,8 @@ def test_page(tmp_path):
     async def go():
         app = web.Application()
         r = trader_page.setup(app, trader_page.Runner(str(tmp_path)))
+        r.ensure_env()
+        r.set_value("EXCHANGE", "kraken")               # this test is about the ccxt exchange-key flow
         async with TestClient(TestServer(app)) as c:
             body = {"action": "ai_key", "key": "sk-ant-secret"}
             assert (await c.post("/api/trader", json=body)).status == 403
@@ -485,7 +493,7 @@ def test_charts_reuse_prices_and_survive_a_bad_moment(monkeypatch):
 
 
 def test_real_trades_stay_under_the_dollar_limit():
-    cfg = config.load({"PAPER_TRADING": "False", "EXCHANGE_API_KEY": "k", "EXCHANGE_API_SECRET": "s", "LIVE_MAX_DOLLARS": "25"})
+    cfg = config.load({"PAPER_TRADING": "False", "EXCHANGE": "kraken", "EXCHANGE_API_KEY": "k", "EXCHANGE_API_SECRET": "s", "LIVE_MAX_DOLLARS": "25"})
     p = risk.evaluate(decision(suggested_stop_atr_multiplier=1.0), 50000, 300, 0.0001, 5000, cfg)
     assert p.approved and p.amount * p.entry <= 25.0001
 
@@ -499,3 +507,180 @@ def test_paper_cannot_start_over_an_open_real_trade(tmp_path):
     s.db.close()
     with pytest.raises(ValueError, match="real trade"):
         r.start("paper")
+
+
+# ==================================================================================
+# ---- Kalshi: the bot trades Kalshi's hourly BTC ladder instead of spot Bitcoin
+# ==================================================================================
+from datetime import datetime, timezone  # noqa: E402
+
+
+def _iso(ts):
+    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat().replace("+00:00", "Z")
+
+
+class FakeKalshi:
+    """A read-only-by-default stand-in for kalshi_client.KalshiClient."""
+
+    def __init__(self, strike=50000.0, close_in=1800, yes_bid=0.55, yes_ask=0.60):
+        self.strike, self.close_in = strike, close_in
+        self.book = {"yes_bid": yes_bid, "yes_ask": yes_ask, "no_bid": round(1 - yes_ask, 4), "no_ask": round(1 - yes_bid, 4)}
+        self.placed, self.closed, self.result_value, self.balance_value = [], [], (None, None), 1000.0
+
+    def open_hourly_events(self):
+        return [{"event_ticker": "KXBTCD-TEST"}]
+
+    def markets(self, event_ticker):
+        return [{"ticker": "KXBTCD-TEST-T49999", "close_time": _iso(time.time() + self.close_in),
+                 "floor_strike": str(self.strike), "status": "active"}]
+
+    def orderbook(self, ticker, depth=10):
+        return dict(self.book)
+
+    def balance(self):
+        return self.balance_value
+
+    def positions(self, ticker=None):
+        return []
+
+    def result(self, ticker):
+        return self.result_value
+
+    def place(self, ticker, side, price, count, tif="immediate_or_cancel", client_id=None):
+        self.placed.append((side, price, count))
+        if price < self.book[f"{side}_ask"]:
+            return {"fill_count": 0}
+        avg_yes = price if side == "yes" else round(1 - price, 4)
+        return {"fill_count": count, "average_fill_price": avg_yes}
+
+    def close(self, ticker, side, price, count, tif="immediate_or_cancel", client_id=None):
+        self.closed.append((side, price, count))
+        return {"fill_count": count, "average_fill_price": price if side == "yes" else round(1 - price, 4)}
+
+
+def test_kalshi_checks_and_plan_require_real_edge():
+    cfg = dataclasses.replace(config.load({"EXCHANGE": "kalshi", "TRADE_STYLE": "careful"}), db_path=":memory:")
+    book = {"yes_bid": 0.55, "yes_ask": 0.58, "no_bid": 0.42, "no_ask": 0.45}
+    confident = decision(action="BUY", confidence_score=0.9)
+    checks = risk.kalshi_checks(confident, book, 400.0, 50000.0, 5000, cfg)
+    assert checks and all(c["ok"] for c in checks)
+    plan = risk.evaluate_kalshi(confident, book, 400.0, 50000.0, 5000, cfg)
+    assert plan.approved and plan.side == "yes" and plan.count >= 1 and 0 < plan.contract_price < 1 and plan.edge > 0
+    weak = decision(action="BUY", confidence_score=0.5)                  # under both the floor and the edge needed
+    assert not risk.evaluate_kalshi(weak, book, 400.0, 50000.0, 5000, cfg).approved
+    waiting = decision(action="WAIT")
+    assert risk.evaluate_kalshi(waiting, book, 400.0, 50000.0, 5000, cfg).reasons == ["The AI chose to wait this hour."]
+    assert not risk.evaluate_kalshi(confident, book, 400.0, 50000.0, 5000, cfg, position_open=True).approved
+    assert not risk.evaluate_kalshi(confident, book, 400.0, 50000.0, 5000, cfg, halted=True).approved
+    assert risk.evaluate_kalshi(confident, None, 400.0, 50000.0, 5000, cfg).reasons   # no market open right now
+
+
+def test_kalshi_fee_is_a_true_quadratic_schedule():
+    assert risk.kalshi_fee(0, 0.5) == 0
+    assert risk.kalshi_fee(10, 0.5) > risk.kalshi_fee(10, 0.9) > 0   # fee peaks at a 50-50 price
+
+
+def test_kalshi_client_safety_list():
+    assert kalshi_client._request_allowed("GET", "/events")
+    assert kalshi_client._request_allowed("POST", "/portfolio/events/orders")
+    assert not kalshi_client._request_allowed("POST", "/portfolio/intra_exchange_instance_transfer")
+    assert not kalshi_client._request_allowed("GET", "/portfolio/withdrawals")
+    c = kalshi_client.KalshiClient(key_id="", key_path="/does/not/exist")
+    assert c.key is None
+    with pytest.raises(kalshi_client.KalshiError, match="no_key"):
+        c.balance()
+
+
+def test_has_saved_key_reads_settings_and_the_key_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(kalshi_client, "SETTINGS_FILE", str(tmp_path / "settings.json"))
+    monkeypatch.setattr(kalshi_client, "KEY_FILE", str(tmp_path / "keys" / "k.pem"))
+    assert not kalshi_client.has_saved_key()
+    (tmp_path / "settings.json").write_text(json.dumps({"KALSHI_KEY_ID": "abc"}))
+    assert not kalshi_client.has_saved_key()          # key id saved but no private key file yet
+    (tmp_path / "keys").mkdir()
+    (tmp_path / "keys" / "k.pem").write_text("not a real key, just needs to exist")
+    assert kalshi_client.has_saved_key()
+
+
+def test_kalshi_real_money_needs_a_saved_key(monkeypatch):
+    monkeypatch.setattr(config.kalshi_client, "has_saved_key", lambda: False)
+    with pytest.raises(config.ConfigError, match="Kalshi API key"):
+        config.load({"PAPER_TRADING": "False", "EXCHANGE": "kalshi"})
+    monkeypatch.setattr(config.kalshi_client, "has_saved_key", lambda: True)
+    cfg = config.load({"PAPER_TRADING": "False", "EXCHANGE": "kalshi"})
+    assert not cfg.paper and cfg.is_kalshi and cfg.can_short and cfg.data_exchange == "kraken"
+
+
+def test_kalshi_paper_buys_the_near_the_money_contract_and_settles(tmp_path):
+    cfg = settings(tmp_path, exchange="kalshi", paper=True)
+    store = ee.Store(cfg.db_path, cfg.mode)
+    prices = Prices(50500.0)                          # above the strike: a "yes" contract should win
+    client = FakeKalshi(strike=50000.0, close_in=1800, yes_bid=0.55, yes_ask=0.60)
+    eng = kalshi_engine.KalshiExecutionEngine(cfg, store, client, prices)
+    market = eng.quote()
+    assert market and market["ticker"] == "KXBTCD-TEST-T49999" and market["strike"] == 50000.0
+    confident = decision(action="BUY", confidence_score=0.9)
+    plan = risk.evaluate_kalshi(confident, market["book"], 300.0, prices.price, cfg.paper_start, cfg)
+    assert plan.approved
+    msg = eng.open_trade(plan, market)
+    assert "Bought" in msg and eng.pos["status"] == "open" and eng.pos["count"] == plan.count
+    assert store.get("kalshi_cash") < cfg.paper_start   # the cost (and fee) of the contracts were spent
+    assert "already open" in eng.reconcile()
+    eng.pos["close_time"] = time.time() - 10            # fast-forward past the close
+    eng.manage()
+    assert eng.pos is None
+    row = store.db.execute("SELECT data FROM positions WHERE status='closed'").fetchone()
+    closed = json.loads(row[0])
+    assert closed["how"] == "won at settlement" and closed["pnl"] > 0
+
+
+def test_kalshi_paper_sells_back_early_when_the_stop_is_crossed(tmp_path):
+    cfg = settings(tmp_path, exchange="kalshi", paper=True)
+    store = ee.Store(cfg.db_path, cfg.mode)
+    prices = Prices(50000.0)
+    client = FakeKalshi(strike=50000.0, close_in=1800, yes_bid=0.55, yes_ask=0.60)
+    eng = kalshi_engine.KalshiExecutionEngine(cfg, store, client, prices)
+    market = eng.quote()
+    plan = risk.evaluate_kalshi(decision(action="BUY", confidence_score=0.9), market["book"], 300.0, prices.price,
+                                cfg.paper_start, cfg)
+    eng.open_trade(plan, market)
+    assert eng.pos["stop"] < 50000.0
+    prices.price = eng.pos["stop"] - 1                   # the view was invalidated
+    eng.manage()
+    assert eng.pos is None
+    how = json.loads(store.db.execute("SELECT data FROM positions WHERE status='closed'").fetchone()[0])["how"]
+    assert "invalidated" in how
+
+
+def test_kalshi_live_entry_reads_the_real_fill_fields(tmp_path):
+    cfg = settings(tmp_path, exchange="kalshi", paper=False)
+    store = ee.Store(cfg.db_path, cfg.mode)
+    prices = Prices(50500.0)
+    client = FakeKalshi(strike=50000.0, close_in=1800, yes_bid=0.55, yes_ask=0.60)
+    eng = kalshi_engine.KalshiExecutionEngine(cfg, store, client, prices)
+    market = eng.quote()
+    plan = risk.evaluate_kalshi(decision(action="BUY", confidence_score=0.9), market["book"], 300.0, prices.price,
+                                client.balance(), cfg)
+    assert plan.approved
+    msg = eng.open_trade(plan, market)
+    assert "Bought" in msg and client.placed and client.placed[0][0] == "yes"
+    # the patient IOC at the bid can't actually cross, so it falls through to a taker fill at the ask
+    assert eng.pos["entry"] == pytest.approx(0.60, abs=1e-4)
+
+
+def test_bot_cycle_trades_kalshi_end_to_end(tmp_path):
+    cfg = settings(tmp_path, exchange="kalshi", paper=True, style="careful")
+    prices = Prices(50500.0)
+    client = FakeKalshi(strike=50000.0, close_in=1800, yes_bid=0.55, yes_ask=0.60)
+    prices.rows = [[i * 3600_000, 50000, 50200, 49900, 50100, 12] for i in range(260)]
+
+    class Agent:
+        def decide(self, snap):
+            return decision(action="BUY", confidence_score=0.95), "raw"
+    b = bot_main.Bot(cfg, data=prices, agent=Agent(), kalshi_client=client)
+    assert b.kalshi and b.broker is b.engine
+    verdict = b.cycle()
+    assert "Bought" in verdict
+    checks = b.store.get("checks")
+    assert checks and all(c["ok"] for c in checks)
+    assert "already open" in b.cycle()
