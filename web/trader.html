@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI bot</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#04070C; --panel:#080D15; --panel2:#0B121C; --line:#17212F; --line2:#101824; --grid:#0F1722;
+  --text:#D6DFEC; --muted:#6C7B92; --faint:#3B475A;
+  --up:#14E58E; --up2:#14E58E26; --down:#FF4D61; --down2:#FF4D6126;
+  --amber:#FFB224; --amber2:#FFB22422; --cyan:#33C6FF; --violet:#A07CFF;
+  --mono:"JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--mono);font-size:13px;line-height:1.45;overflow-x:hidden;-webkit-font-smoothing:antialiased}
+body{background-image:radial-gradient(circle at 50% -20%, #0C1A2B 0%, transparent 55%)}
+button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
+:focus-visible{outline:1px solid var(--amber);outline-offset:2px}
+.pos{color:var(--up)} .neg{color:var(--down)} .amb{color:var(--amber)} .cy{color:var(--cyan)} .mut{color:var(--muted)} .fnt{color:var(--faint)}
+.num{font-variant-numeric:tabular-nums}
+
+/* ---------- header ---------- */
+header.bar{display:flex;align-items:stretch;border-bottom:1px solid var(--line);background:#060A11E6;position:sticky;top:0;z-index:5;backdrop-filter:blur(6px)}
+.brand{display:flex;align-items:center;gap:10px;padding:8px 14px;border-right:1px solid var(--line)}
+.logo{width:26px;height:26px;border-radius:5px;display:grid;place-items:center;background:linear-gradient(135deg,var(--up),var(--cyan));color:#02140C;font-weight:800;font-size:12px}
+.brand b{font-size:13px;letter-spacing:.04em}
+.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.06em}
+.hstats{display:flex;flex:1;overflow:hidden}
+.hs{padding:7px 14px;border-right:1px solid var(--line2);white-space:nowrap}
+.hs .k{font-size:9.5px;color:var(--muted);letter-spacing:.1em}
+.hs .v{font-size:14px;font-weight:700;margin-top:1px}
+.ctl{display:flex;align-items:center;gap:8px;padding:0 12px;border-left:1px solid var(--line)}
+.tag{display:inline-block;font-size:10px;font-weight:800;letter-spacing:.1em;padding:2px 7px;border-radius:3px;border:1px solid currentColor}
+.seg{display:flex;border:1px solid var(--line);border-radius:4px;overflow:hidden}
+.seg button{padding:6px 10px;font-size:10.5px;font-weight:700;letter-spacing:.08em;color:var(--muted)}
+.seg button[aria-pressed=true]{background:var(--panel2);color:var(--text)}
+.seg button[data-mode=live][aria-pressed=true]{background:var(--down);color:#1A0306}
+.seg button:disabled{cursor:not-allowed}
+.btn{font-size:11px;font-weight:800;letter-spacing:.08em;padding:8px 12px;border-radius:4px;border:1px solid var(--line);color:var(--muted)}
+.btn:hover{color:var(--text);border-color:var(--muted)}
+.go{font-size:12px;font-weight:800;letter-spacing:.12em;padding:9px 18px;border-radius:4px;background:var(--up);color:#02140C;box-shadow:0 0 18px #14E58E55}
+.go.running{background:transparent;color:var(--down);box-shadow:inset 0 0 0 1px var(--down)}
+.go:disabled{opacity:.5;cursor:wait}
+.btn.force[aria-pressed=true]{color:var(--bg);background:var(--amber);border-color:var(--amber)}
+.btn.upd{display:none;color:var(--amber);border-color:#FFB22466}
+.btn.upd.show{display:inline-block}
+.btn.kill{color:var(--down);border-color:#FF4D6166;display:none}
+body.has-live .btn.kill{display:inline-block}
+
+.alert{display:none;margin:8px 10px 0;padding:8px 12px;border:1px solid var(--down);color:var(--down);border-radius:4px;background:var(--down2)}
+.alert.show{display:flex;gap:10px}
+.alert button{margin-left:auto;color:var(--muted)}
+
+/* ---------- grid ---------- */
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px 8px;padding:6px 10px 34px}
+.p{background:var(--panel);border:1px solid var(--line);border-radius:6px;min-width:0;display:flex;flex-direction:column;position:relative}
+.p::before{content:"";position:absolute;inset:0;border-radius:6px;pointer-events:none;background:linear-gradient(180deg,#ffffff05,transparent 40%)}
+.ph{display:flex;align-items:center;gap:8px;padding:7px 12px;border-bottom:1px solid var(--line2);font-size:11px;letter-spacing:.12em;color:var(--muted);font-weight:700}
+.ph i{width:6px;height:6px;border-radius:1px;background:var(--up);box-shadow:0 0 6px var(--up)}
+.ph .r{margin-left:auto;font-weight:500;letter-spacing:.04em;color:var(--faint)}
+.pb{padding:10px 12px;flex:1;min-height:0;position:relative}
+.c-acct{grid-column:1/4} .c-profit{grid-column:4/7} .c-bet{grid-column:7/10} .c-signal{grid-column:10/13}
+.c-radar{grid-column:1/6} .c-btcwrap{grid-column:6/13;display:grid;grid-template-rows:1fr 1fr;gap:6px;min-height:0} .c-btcwrap>.p,.altrow{min-height:0;overflow:hidden} .altrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px} .c-setups{grid-column:1/13}
+.c-alt .pb{min-height:0} .c-alt .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)}
+.c-alt .ph .r b{font-weight:700} .c-alt .ph .r{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px} .c-btc .pb{min-height:0} .c-btc .pb canvas{position:absolute;left:12px;top:10px;width:calc(100% - 24px);height:calc(100% - 20px)} .c-coins{grid-column:1/13}
+.c-tape{grid-column:1/5} .c-blot{grid-column:5/9} .c-perf{grid-column:9/13}
+.c-more{grid-column:1/13}
+canvas{display:block;width:100%}
+
+
+.big{font-size:30px;font-weight:800;letter-spacing:-.02em;line-height:1.1}
+.c-status{grid-column:1/13}.c-hold{grid-column:1/5}.c-done{grid-column:5/9}.c-less{grid-column:9/13}.c-log,.c-set{grid-column:1/13}
+.item{border-top:1px solid var(--line);padding:6px 0}.item:first-child{border-top:0;padding-top:0}
+.scroll{max-height:240px;overflow:auto}.log{max-height:560px;overflow:auto}
+.k{color:var(--muted);font-size:10px;letter-spacing:.06em}
+details summary{cursor:pointer;color:var(--cyan);font-size:11px}
+pre{white-space:pre-wrap;word-wrap:break-word;font:inherit;color:var(--muted);margin:3px 0 10px}
+input,select{font:inherit;color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:6px 8px}
+.form{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:4px 24px}
+label{display:flex;justify-content:space-between;gap:10px;align-items:center;color:var(--muted)}label input:not([type=checkbox]),label select{width:180px}
+.row{display:flex;gap:8px;align-items:center;margin-top:12px;flex-wrap:wrap}
+[hidden]{display:none!important}
+@media(max-width:900px){.p{grid-column:1/13!important}header.bar{flex-wrap:wrap}.hstats{flex:1 1 100%;order:3;overflow-x:auto}.form{grid-template-columns:1fr}}
+</style></head><body>
+<header class="bar">
+  <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small id="sub">AI BOT // BITCOIN 1H</small></div></div>
+  <a class="btn" href="/" style="text-decoration:none;align-self:center;margin:0 10px">MAIN BOT</a>
+  <div class="hstats num">
+    <div class="hs"><div class="k">MODE</div><div class="v" id="mode">–</div></div>
+    <div class="hs"><div class="k">ACCOUNT</div><div class="v" id="equity">–</div></div>
+    <div class="hs"><div class="k">TOTAL RESULT</div><div class="v" id="pnl">–</div></div>
+    <div class="hs"><div class="k">TRADES / WINS</div><div class="v" id="trades">–</div></div>
+    <div class="hs"><div class="k">MARKET TYPE</div><div class="v" id="regime">–</div></div>
+  </div>
+  <div class="ctl"><button class="go" id="run">START</button></div>
+</header>
+<main class="grid">
+<section class="p c-status"><div class="ph"><i></i>STATUS</div><div class="pb"><div id="status">Loading…</div><div class="mut" id="last"></div><div class="neg" id="warn"></div>
+<div class="row" id="keyRow" hidden><input id="key" type="password" autocomplete="off" aria-label="AI key" style="width:320px"><button class="btn" id="saveKey">SAVE AI KEY</button></div></div></section>
+<section class="p c-status"><div class="ph"><i></i>ACCOUNT VALUE</div><div class="pb"><canvas id="curve" height="90"></canvas></div></section>
+<section class="p" style="grid-column:1/7"><div class="ph"><i></i>OPEN POSITION</div><div class="pb" id="position"></div></section>
+<section class="p" style="grid-column:7/13"><div class="ph"><i></i>FINISHED TRADES</div><div class="pb"><div class="scroll" id="closed"></div></div></section>
+<section class="p c-log"><div class="ph"><i></i>HOURLY DECISIONS</div><div class="pb"><div class="log" id="log"></div></div></section>
+<section class="p c-status"><div class="ph"><i></i>SETTINGS</div><div class="pb mut">Settings are in this file. Stop the bot, edit it, then start again:<br><span class="cy" id="env"></span></div></section>
+</main><script>
+const $=id=>document.getElementById(id);let S=null;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const usd=x=>(x<0?"-":"")+"$"+Math.abs(Number(x)).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const when=t=>new Date(t*1000).toLocaleString();const cls=x=>x>0?"pos":x<0?"neg":"";
+async function post(b){const r=await fetch("/api/trader",{method:"POST",headers:{"Content-Type":"application/json","X-Trader":"1"},body:JSON.stringify(b)}).then(r=>r.json()).catch(()=>({ok:false,error:"The dashboard didn't respond."}));
+if(!r.ok)alert(r.error);await load();return r}
+function draw(a){const c=$("curve"),w=c.width=c.clientWidth*devicePixelRatio,h=c.height=90*devicePixelRatio,x=c.getContext("2d");c.style.height="90px";if(a.length<2)return;
+const lo=Math.min(...a),hi=Math.max(...a),r=hi-lo||1;x.strokeStyle=a[a.length-1]>=a[0]?"#14E58E":"#FF4D61";x.lineWidth=1.5*devicePixelRatio;x.beginPath();a.forEach((v,i)=>x.lineTo(i/(a.length-1)*w,h-4-(v-lo)/r*(h-8)));x.stroke()}
+function render(){
+  $("sub").textContent="AI BOT // "+S.symbol+" 1H // "+S.exchange.toUpperCase();
+  $("mode").textContent=S.mode==="live"?"REAL MONEY":"PAPER";$("mode").className="v "+(S.mode==="live"?"neg":"cy");
+  $("equity").textContent=S.equity==null?"–":usd(S.equity);
+  $("pnl").textContent=(S.totals.pnl>0?"+":"")+usd(S.totals.pnl);$("pnl").className="v "+cls(S.totals.pnl);
+  $("trades").textContent=S.totals.n+" / "+S.totals.wins;
+  const d=S.decisions.find(x=>!x.error);$("regime").textContent=d?d.market_regime.replaceAll("_"," "):"–";
+  $("run").textContent=S.stopping?"STOPPING":S.running?"STOP":"START";$("run").disabled=S.stopping;$("run").classList.toggle("running",S.running);
+  $("status").textContent=S.stopping?"Finishing what it's doing, then stopping.":S.status;
+  $("last").textContent=S.last_check?"Last check "+when(S.last_check.t)+": "+S.last_check.text:"";
+  const w=[];if(!S.has_key)w.push("It needs your "+(S.provider==="openai"?"OpenAI":"Anthropic")+" API key before it can decide anything.");
+  if(S.problem)w.push(S.problem);if(S.kill_until*1000>Date.now())w.push("Kill switch: no new trades until "+when(S.kill_until)+".");
+  if(S.last_error&&S.last_error.t&&Date.now()/1000-S.last_error.t<7200)w.push(S.last_error.text);
+  if(!S.running&&S.position)w.push("A position is open while the bot is off. Its stop still counts, but nothing else is being managed.");
+  $("warn").innerHTML=w.map(esc).join("<br>");$("keyRow").hidden=S.has_key;
+  const p=S.position;$("position").innerHTML=!p?'<div class="mut">None.</div>':p.status==="entering"?"Placing an entry order.":
+    `<div><b class="${p.side==="long"?"pos":"neg"}">${p.side.toUpperCase()}</b> ${p.amount.toFixed(6)} BTC from ${usd(p.entry)}</div>`+p.legs.map((l,i)=>`<div class="item">Part ${i+1}: ${l.done?"closed ("+esc(l.exits.at(-1)?.how)+")":l.amount.toFixed(6)+" BTC, stop "+usd(l.stop)+", target "+usd(l.target)}</div>`).join("");
+  $("closed").innerHTML=S.closed.map(t=>`<div class="item">${t.side.toUpperCase()} <span class="${cls(t.pnl)}">${t.pnl>0?"+":""}${usd(t.pnl)}</span> ${esc(t.how)}<div class="k">${when(t.t)}</div></div>`).join("")||'<div class="mut">None yet.</div>';
+  const open={};document.querySelectorAll("#log details").forEach(x=>open[x.dataset.t]=x.open);
+  $("log").innerHTML=S.decisions.map(x=>`<div class="item"><b class="${x.error?"neg":x.action==="BUY"?"pos":x.action==="SELL"?"neg":"mut"}">${x.error?"ERROR":x.action}</b> ${x.error?"":esc(x.market_regime.replaceAll("_"," ")).toLowerCase()+", confidence "+Math.round(x.confidence_score*100)+"%"}<div>${esc(x.verdict)}</div><div class="k">${when(x.t)}</div>`+
+    (x.error?"":`<details data-t="${x.t}" ${open[x.t]?"open":""}><summary>See its reasoning</summary><pre>${esc(x.reasoning)}${x.key_risk_factors.length?"\n\nRisks: "+esc(x.key_risk_factors.join("; ")):""}</pre></details>`)+"</div>").join("")||'<div class="mut">It decides once an hour, five seconds after the candle closes.</div>';
+  $("env").textContent=S.env_path;draw(S.curve);
+}
+async function load(){try{S=await fetch("/api/trader").then(r=>r.json());render()}catch(e){$("status").textContent="The dashboard isn't responding."}}
+$("run").onclick=()=>{if(S.running)return post({action:"stop"});if(S.mode==="live"&&!confirm("Start with REAL money on "+S.exchange+"?"))return;post({action:"start",mode:S.mode})};
+$("saveKey").onclick=async()=>{const r=await post({action:"ai_key",key:$("key").value});if(r.ok)$("key").value=""};
+load();setInterval(load,3000);
+</script></body></html>

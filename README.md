@@ -342,3 +342,12 @@ python backtest.py
   makers react in milliseconds, so you'll get picked off sometimes. Keep the maker edge
   wide and watch "If Up wins / If Down wins" for one-sided buildup.
 - Run Demo before Live to confirm orders, cancels and fills work with your key.
+
+## AI bot (Bitcoin, 1 hour chart)
+
+A separate program in `ai_trader/` that trades Bitcoin itself on Kraken, Coinbase or Bybit, not Kalshi. Open it with
+the AI BOT button (`/trader`). Settings, keys and history live in `trader_data/`, which updates never touch.
+
+- Paper by default. Real money needs `PAPER_TRADING=False` and exchange keys in `trader_data/.env`.
+- One AI decision an hour, five seconds after the candle closes. `risk_engine.py` can veto it; nothing vetoes the risk engine.
+- Backtest the rules: `cd ai_trader`, then `python backtester.py --days 730`.

@@ -29,7 +29,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.abspath(__file__))
 # Never touched by an update: your data, and the launchers (Windows reads start.bat while it runs).
 KEEP = {"keys", "data", "logs", "backup", ".venv", "settings.json", "trades.csv", "journal.csv",
-        "UPDATE_SOURCE", "mind_data", "start.bat", "start.command", "start.sh", ".git"}
+        "UPDATE_SOURCE", "mind_data", "trader_data", "start.bat", "start.command", "start.sh", ".git"}
 TIMEOUT = 15
 
 

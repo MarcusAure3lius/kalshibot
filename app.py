@@ -11,7 +11,7 @@ from aiohttp import web
 import config
 from bot.runner import Bot
 import updater
-from mind import web as mind_web
+import trader_page
 
 WEB = os.path.join(config.ROOT, "web")
 bot = Bot()
@@ -466,7 +466,7 @@ def main():
                     web.static("/static", WEB)])
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
-    mind_web.setup(app)
+    trader_page.setup(app)
     web.run_app(app, host="127.0.0.1", port=config.PORT, print=None)
 
 

@@ -9,6 +9,8 @@ logs/
 journal.csv
 backup/
 mind_data/
+trader_data/
+.env
 .pytest_cache/
 research/data_hourly/
 research/data_midfav/
