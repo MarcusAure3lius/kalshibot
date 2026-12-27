@@ -7,12 +7,61 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import threading
+import time
 
 from aiohttp import web
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FOLDER = os.path.join(ROOT, "ai_trader")
 LOCAL = ("127.0.0.1", "localhost", "[::1]")
+
+
+class Charts:
+    """Public prices for the page, straight from the exchange, so the charts work while the bot is stopped."""
+    # name: (candle size, how many, seconds before asking again)
+    SERIES = {"minutes": ("1m", 61, 20), "fives": ("5m", 289, 60), "hours": ("1h", 120, 60), "days": ("1d", 200, 300)}
+
+    def __init__(self):
+        self.lock, self.key, self.ex, self.cache = threading.Lock(), None, None, {}
+
+    def _get(self, name, keep, fetch):
+        at, value = self.cache.get(name, (0, None))
+        if time.time() - at > keep:
+            try:
+                value = fetch()
+            except Exception as e:                    # keep showing the last good prices, and try again soon
+                if value is None:
+                    raise
+                self.error = str(e)[:150]
+                at = time.time() - keep + 10
+            else:
+                at = time.time()
+            self.cache[name] = (at, value)
+        return value
+
+    def load(self, exchange, symbol, swap=False):
+        """Runs in a thread. Raises when there is nothing at all to show."""
+        import ccxt
+        with self.lock:
+            if self.key != (exchange, symbol, swap):
+                if exchange not in ("kraken", "coinbase", "bybit"):
+                    raise ValueError("EXCHANGE in the settings file isn't one the bot knows.")
+                if swap and ":" not in symbol:
+                    symbol_ = symbol + ":" + symbol.split("/")[-1]
+                else:
+                    symbol_ = symbol
+                self.ex = getattr(ccxt, exchange)({"enableRateLimit": True, "timeout": 10000})
+                self.ex.requests_trust_env = self.ex.session.trust_env = True
+                self.key, self.symbol, self.cache = (exchange, symbol, swap), symbol_, {}
+            self.error = ""
+            out = {"price": self._get("price", 4, lambda: float(self.ex.fetch_ticker(self.symbol)["last"]))}
+            for name, (tf, count, keep) in self.SERIES.items():
+                size = {"m": 60, "h": 3600, "d": 86400}[tf[-1]] * int(tf[:-1])
+                since = int((time.time() - size * count) * 1000)
+                rows = self._get(name, keep, lambda: self.ex.fetch_ohlcv(self.symbol, tf, since, 300))
+                out[name] = [[r[0] / 1000, *map(float, r[1:5])] for r in rows][-count:]
+            return dict(out, now=time.time(), error=self.error)
 
 
 class Runner:
@@ -99,7 +148,7 @@ class Runner:
                "style": v.get("TRADE_STYLE", "").strip().lower() or "often", "provider": provider,
                "has_key": bool(v.get(f"{provider.upper()}_API_KEY", "").strip()), "env_path": self.env, "status": "Off",
                "kill_until": 0, "last_check": None, "last_error": None, "last_event": None, "position": None,
-               "equity": None, "curve": [], "closed": [], "decisions": [], "totals": {"n": 0, "wins": 0, "pnl": 0}}
+               "equity": None, "account": None, "start_balance": v.get("PAPER_START_BALANCE", "") or "1000", "curve": [], "closed": [], "decisions": [], "totals": {"n": 0, "wins": 0, "pnl": 0}}
         path = os.path.join(self.data, "bot_state.db")
         if not os.path.exists(path):
             return out
@@ -109,7 +158,7 @@ class Runner:
             if out["running"]:
                 out["status"] = kv.get("status", "Starting")
             out["kill_until"] = (kv.get("kill") or {}).get("halt_until", 0)
-            for k in ("last_check", "last_error", "last_event"):
+            for k in ("last_check", "last_error", "last_event", "account"):
                 out[k] = kv.get(k)
             rows = db.execute("SELECT ts, equity FROM equity WHERE mode=? ORDER BY ts DESC LIMIT 10000", (mode,)).fetchall()
             if rows:
@@ -144,6 +193,20 @@ def setup(app, runner=None):
 
     async def state(request):
         return web.json_response(runner.view()) if local(request) else web.Response(status=403)
+
+    charts = Charts()
+
+    async def chart(request):
+        if not local(request):
+            return web.Response(status=403)
+        v = runner.values()
+        try:
+            data = await asyncio.to_thread(charts.load, v.get("EXCHANGE", "").strip().lower() or "kraken",
+                                           v.get("SYMBOL", "").strip().upper() or "BTC/USDT",
+                                           v.get("MARKET_TYPE", "").strip().lower() == "swap")
+        except Exception as e:
+            return web.json_response({"error": f"Couldn't load prices: {type(e).__name__}: {str(e)[:150]}"})
+        return web.json_response(data)
 
     async def action(request):
         # The custom header stops other websites from posting here through your browser.
@@ -181,6 +244,7 @@ def setup(app, runner=None):
     app.router.add_get("/trader", page)
     app.router.add_get("/mind", moved)
     app.router.add_get("/api/trader", state)
+    app.router.add_get("/api/trader/chart", chart)
     app.router.add_post("/api/trader", action)
     app.on_cleanup.append(cleanup)
     return runner

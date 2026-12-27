@@ -36,7 +36,10 @@ class Bot:
     def check_equity(self):
         """Record equity and trip the kill switch when the day's drawdown reaches the limit."""
         bid, ask = self.data.ticker()
-        equity = self.broker.equity((bid + ask) / 2)
+        price = (bid + ask) / 2
+        equity, btc = self.broker.equity(price), self.broker.held()
+        self.store.put("account", {"t": time.time(), "btc": btc, "price": price, "swap": self.cfg.can_short,
+                                   "cash": equity if self.cfg.can_short else equity - btc * price})
         state, tripped = risk_engine.update_kill_switch(self.store.get("kill"), equity, time.time(), self.cfg)
         self.store.put("kill", state)
         self.store.save_equity(equity)

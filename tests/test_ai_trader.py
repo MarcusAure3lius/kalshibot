@@ -379,6 +379,8 @@ def test_a_cycle_records_everything_and_the_kill_switch_stops_the_ai(tmp_path):
     assert "Opened" in b.cycle()
     assert "already open" in b.cycle()
     assert b.store.db.execute("SELECT count(*) FROM decisions").fetchone()[0] == 2
+    a = b.store.get("account")
+    assert a["btc"] > 0 and abs(a["cash"] + a["btc"] * a["price"] - b.broker.equity(a["price"])) < 0.01
     b.broker.s["quote"] -= 100
     assert "Kill switch" in b.cycle() and b.agent.asked == 2
 
@@ -438,3 +440,30 @@ def test_trading_often_by_default_keeps_the_safety_limits(tmp_path):
     careful = config.load({"TRADE_STYLE": "careful"})
     assert ai_agent.system_prompt(careful) == ai_agent.SYSTEM and careful.min_confidence == 0.6
     assert "lean_by_rules" not in ai_agent.build_prompt({"structure_1h": {"atr_pct": 0.006}, "lean_by_rules": "BUY"}, careful)
+
+
+def test_charts_reuse_prices_and_survive_a_bad_moment(monkeypatch):
+    import trader_page
+
+    class Ex:
+        calls, down = 0, False
+
+        def __init__(self, options):
+            self.session = type("S", (), {})()
+
+        def fetch_ticker(self, s):
+            Ex.calls += 1
+            if Ex.down:
+                raise ccxt.NetworkError("down")
+            return {"last": 50000}
+
+        def fetch_ohlcv(self, s, tf, since, limit):
+            Ex.calls += 1
+            return [[since + 1000, 1, 2, 0.5, 1.5, 9]]
+    monkeypatch.setattr(ccxt, "kraken", Ex)
+    c = trader_page.Charts()
+    assert c.load("kraken", "BTC/USDT")["price"] == 50000 and Ex.calls == 5
+    c.load("kraken", "BTC/USDT")
+    assert Ex.calls == 5
+    Ex.down, c.cache["price"] = True, (0, 49000)
+    assert c.load("kraken", "BTC/USDT")["price"] == 49000
