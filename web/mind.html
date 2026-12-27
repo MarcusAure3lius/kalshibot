@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI bot</title>
+<style>
+:root{--bg:#0e1116;--card:#171c24;--line:#2a313d;--text:#e8ebf0;--mute:#97a1b0;--acc:#7cc4ff;--good:#5fd39a;--bad:#ff7b7b}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 system-ui,Segoe UI,sans-serif}
+main{max-width:860px;margin:0 auto;padding:16px}h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 8px}
+a{color:var(--acc)}.top{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-top:12px}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.k{color:var(--mute);font-size:12px}.v{font-size:20px;font-variant-numeric:tabular-nums}
+button,input,select{font:inherit;color:var(--text);background:#202733;border:1px solid var(--line);border-radius:7px;padding:7px 11px}
+button{cursor:pointer}button.on{background:#1f5c41}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.item{border-top:1px solid var(--line);padding:9px 0}.mute{color:var(--mute)}.good{color:var(--good)}.bad{color:var(--bad)}
+details summary{cursor:pointer;color:var(--acc)}pre{white-space:pre-wrap;word-wrap:break-word;font:inherit;margin:4px 0 10px}
+label{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:5px 0}label input,label select{width:220px}
+</style></head><body><main>
+<div class="top"><div><h1>AI bot // 1 hour and 1 day</h1><div class="mute">Paper money only. <a href="/">Back to the main dashboard</a></div></div>
+<div class="row"><button id="run">…</button><button id="t1h">Think about 1H now</button><button id="t1d">Think about 1D now</button></div></div>
+<div class="card"><div id="status">Loading…</div><div class="bad" id="warn"></div></div>
+<div class="card stats">
+<div><div class="k">Paper account</div><div class="v" id="equity">–</div></div>
+<div><div class="k">Thinking cost today</div><div class="v" id="spent">–</div></div>
+<div><div class="k">Markets scored</div><div class="v" id="events">–</div></div>
+<div><div class="k">Forecast error: bot / Kalshi (lower wins)</div><div class="v" id="brier">–</div></div></div>
+<div class="card"><h2>Holding</h2><div id="open"></div></div>
+<div class="card"><h2>What it thought</h2><div id="log"></div></div>
+<div class="card"><h2>Lessons it wrote for itself</h2><div id="lessons"></div></div>
+<div class="card"><h2>Finished trades</h2><div id="settled"></div></div>
+<div class="card"><h2>Settings</h2>
+<label>Anthropic API key <input id="api_key" type="password" autocomplete="off"></label>
+<label>Model <select id="model"><option value="claude-sonnet-5-6">Sonnet 5.6</option><option value="claude-opus-5-6">Opus 5.6 (costs more)</option><option value="claude-haiku-5-5">Haiku 5.5 (cheapest)</option></select></label>
+<label>Trade the 1 hour market <input type="checkbox" id="trade_1h"></label>
+<label>Trade the 1 day market <input type="checkbox" id="trade_1d"></label>
+<label>1H: look every N hours <input type="number" id="hourly_every" min="1" max="24"></label>
+<label>Independent forecasts each time <input type="number" id="forecasts" min="1" max="5"></label>
+<label>Web searches each time <input type="number" id="searches" min="0" max="8"></label>
+<label>Thinking budget per day ($) <input type="number" id="daily_budget" step="0.5"></label>
+<label>Paper starting balance ($) <input type="number" id="start_balance"></label>
+<label>Most per trade (0.05 = 5%) <input type="number" id="max_position_pct" step="0.01"></label>
+<label>Smallest edge to buy (0.04 = 4 cents) <input type="number" id="min_edge" step="0.01"></label>
+<label>Positions at once <input type="number" id="max_open" min="1" max="6"></label>
+<label>Stop loss (0.5 = half the price paid) <input type="number" id="stop_loss" step="0.05"></label>
+<label>Daily loss limit (0.10 = 10%) <input type="number" id="daily_loss_pct" step="0.01"></label>
+<div class="row"><button id="save">Save settings</button><button id="reset">Reset paper account</button><span class="mute" id="note"></span></div></div>
+</main><script>
+const $=id=>document.getElementById(id);
+const FIELDS=["model","trade_1h","trade_1d","hourly_every","forecasts","searches","daily_budget","start_balance","max_position_pct","min_edge","max_open","stop_loss","daily_loss_pct"];
+let S=null,filled=false;
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const usd=x=>"$"+Number(x).toFixed(2);
+async function post(body){const r=await fetch("/api/mind",{method:"POST",headers:{"Content-Type":"application/json","X-Mind":"1"},body:JSON.stringify(body)}).then(r=>r.json()).catch(()=>({ok:false,error:"The bot didn't respond."}));
+$("note").textContent=r.ok?"Done.":r.error;if(!r.ok)$("warn").textContent=r.error;await load();return r}
+const part=(t,v)=>v?`<b>${t}</b><pre>${esc(v)}</pre>`:"";
+function render(){
+  const c=S.settings,openState={};document.querySelectorAll("#log details").forEach(d=>openState[d.dataset.t]=d.open);
+  $("run").textContent=c.running?"ON (click to stop)":"OFF (click to start)";$("run").classList.toggle("on",c.running);
+  $("status").textContent=S.status;
+  $("warn").textContent=!S.has_key?"It needs your Anthropic API key (Settings, bottom of this page) before it can think.":S.halted?"Daily loss limit reached: no new buys today.":"";
+  $("equity").textContent=usd(S.equity);$("spent").textContent=usd(S.spent)+" / "+usd(c.daily_budget);
+  const sc=S.score;$("events").textContent=sc.events+(sc.events<sc.need?` / ${sc.need} to start self-correcting`:"");
+  $("brier").textContent=sc.brier_model==null?"–":sc.brier_model.toFixed(3)+" / "+sc.brier_market.toFixed(3);
+  $("open").innerHTML=S.open.map(p=>`<div class="item">${p.count} ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} (${p.kind.toUpperCase()}), paid ${p.entry.toFixed(2)}, now ${p.bid.toFixed(2)}</div>`).join("")||'<div class="mute">Nothing.</div>';
+  $("log").innerHTML=S.log.map(e=>`<div class="item"><div class="${e.kind==="error"?"bad":e.kind==="trade"?"good":""}">${esc(e.text)}</div><div class="k">${new Date(e.t*1000).toLocaleString()}</div>`+
+    (e.research?`<details data-t="${e.t}" ${openState[e.t]?"open":""}><summary>See its reasoning</summary>${part("Forecast",e.forecast)}${part("Decision",e.why)}${part("Why the market might be right",e.against)}${part("Research",e.research)}${part("Case for up",e.bull)}${part("Case for down",e.bear)}${(e.runs||[]).map((r,i)=>part("Forecaster "+(i+1),r)).join("")}</details>`:"")+"</div>").join("")||'<div class="mute">Nothing yet.</div>';
+  $("lessons").innerHTML=S.lessons.map(l=>`<div class="item">${esc(l)}</div>`).join("")||'<div class="mute">It writes one after a miss or a trade.</div>';
+  $("settled").innerHTML=S.settled.map(p=>`<div class="item">${esc(p.how)}: ${p.side.toUpperCase()} above $${Math.round(p.strike).toLocaleString()} <span class="${p.pnl>=0?"good":"bad"}">${p.pnl>=0?"+":"-"}${usd(Math.abs(p.pnl))}</span></div>`).join("")||'<div class="mute">None yet.</div>';
+  if(!filled){for(const f of FIELDS){const el=$(f);if(el.type==="checkbox")el.checked=c[f];else el.value=c[f]}filled=true}
+  $("api_key").placeholder=S.has_key?"saved (type to replace)":"sk-ant-…";
+}
+async function load(){const r=await fetch("/api/mind").then(r=>r.json()).catch(()=>null);if(r){S=r;render()}else $("status").textContent="The bot isn't responding."}
+$("run").onclick=()=>post({action:"settings",settings:{running:!S.settings.running}});
+$("t1h").onclick=()=>post({action:"think",kind:"1h"});$("t1d").onclick=()=>post({action:"think",kind:"1d"});
+$("save").onclick=async()=>{const s={};for(const f of FIELDS){const el=$(f);s[f]=el.type==="checkbox"?el.checked:el.value}
+  if($("api_key").value)s.api_key=$("api_key").value;const r=await post({action:"settings",settings:s});if(r.ok){$("api_key").value="";filled=false;await load()}};
+$("reset").onclick=()=>{if(confirm("Start the paper account over?"))post({action:"reset"})};
+load();setInterval(load,3000);
+</script></body></html>

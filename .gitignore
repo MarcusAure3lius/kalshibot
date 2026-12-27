@@ -8,6 +8,7 @@ __pycache__/
 logs/
 journal.csv
 backup/
+mind_data/
 .pytest_cache/
 research/data_hourly/
 research/data_midfav/
