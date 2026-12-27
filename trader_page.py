@@ -70,6 +70,7 @@ class Runner:
         self.env = os.path.join(self.data, ".env")
         self.proc = None
         self.stopping = False
+        self.mode = "paper"                           # what the running program was started as
 
     # ---- settings file
     def ensure_env(self):
@@ -95,9 +96,11 @@ class Runner:
             return dict(line.strip().split("=", 1) for line in f if "=" in line and not line.lstrip().startswith("#"))
 
     def set_value(self, name, value):
-        value = str(value).strip()
-        if not re.fullmatch(r"[A-Za-z0-9._\-]{1,300}", value):
-            raise ValueError("That key has characters a key can't have.")
+        value, allowed = str(value).strip(), r"[A-Za-z0-9._\-+/=]{1,300}"
+        if name == "EXCHANGE_API_SECRET":             # Coinbase's is several lines long: kept as one
+            value, allowed = value.replace("\r", "").replace("\n", "\\n"), r"[A-Za-z0-9._\-+/= \\]{1,2000}"
+        if not re.fullmatch(allowed, value):
+            raise ValueError("That has characters it can't have. Copy it again.")
         with open(self.env, encoding="utf-8") as f:
             lines = f.read().splitlines()
         out = [f"{name}={value}" if x.split("=")[0].strip() == name else x for x in lines]
@@ -110,10 +113,21 @@ class Runner:
     def running(self):
         return self.proc is not None and self.proc.poll() is None
 
-    def start(self):
+    def start(self, mode, confirm=""):
         if self.running():
-            return
-        self.ensure_env()
+            raise ValueError("It's already running.")
+        if mode == "live":
+            v = self.values()
+            if confirm != "REAL":
+                raise ValueError("Real money needs your confirmation.")
+            if not (v.get("EXCHANGE_API_KEY", "").strip() and v.get("EXCHANGE_API_SECRET", "").strip()):
+                raise ValueError("Save your exchange key first.")
+        elif mode != "paper":
+            raise ValueError("unknown mode")
+        elif self.view("live")["position"]:
+            raise ValueError("A real trade is still open. Start REAL MONEY so it's looked after, or close it on the exchange first.")
+        self.set_value("PAPER_TRADING", "False" if mode == "live" else "True")
+        self.mode = mode
         self.stopping = False
         self.out = open(os.path.join(self.data, "start.log"), "w+", encoding="utf-8")
         self.proc = subprocess.Popen([sys.executable, "main.py", "--managed"], cwd=FOLDER, stdin=subprocess.PIPE,
@@ -138,13 +152,72 @@ class Runner:
         except OSError:
             return "The bot stopped unexpectedly."
 
-    # ---- what the page shows
-    def view(self):
+    # ---- real money setup
+    def save_live(self, body):
+        """Exchange, pair, dollar limit and (when typed) the exchange key."""
+        if self.running():
+            raise ValueError("Press STOP first.")
+        exchange, symbol = body.get("exchange"), body.get("symbol")
+        if exchange not in ("kraken", "coinbase") or symbol not in ("BTC/USD", "BTC/USDT"):
+            raise ValueError("Pick an exchange and a pair.")
+        try:
+            most = float(body.get("most"))
+        except (TypeError, ValueError):
+            most = 0
+        if not 5 <= most <= 1e6:
+            raise ValueError("The most per trade must be at least $5.")
         v = self.values()
-        mode = "live" if v.get("PAPER_TRADING", "").strip().lower() == "false" else "paper"
+        if (exchange, symbol) != (v.get("EXCHANGE", "").strip(), v.get("SYMBOL", "").strip()) \
+                and (self.view("live")["position"] or self.view("paper")["position"]):
+            raise ValueError("A trade is open, so the exchange and pair can't change yet.")
+        key, secret = str(body.get("key") or "").strip(), str(body.get("secret") or "").strip()
+        if bool(key) != bool(secret):
+            raise ValueError("Paste both parts of the exchange key.")
+        if exchange != v.get("EXCHANGE", "").strip() and not key and v.get("EXCHANGE_API_KEY", "").strip():
+            raise ValueError("Your saved key is for the other exchange. Paste the new one.")
+        for name, value in (("EXCHANGE", exchange), ("SYMBOL", symbol), ("LIVE_MAX_DOLLARS", f"{most:g}" if most < 1e5 else str(int(most))),
+                            ("EXCHANGE_API_KEY", key), ("EXCHANGE_API_SECRET", secret)):
+            if value:
+                self.set_value(name, value)
+
+    def test_key(self):
+        """Read the balance, nothing else. Runs in a thread."""
+        import ccxt
+        if self.running():
+            raise ValueError("Press STOP first. Two programs can't use the key at once.")
+        v = self.values()
+        name = v.get("EXCHANGE", "").strip()
+        secret = v.get("EXCHANGE_API_SECRET", "").strip().replace("\\n", "\n")
+        ex = getattr(ccxt, name)({"apiKey": v.get("EXCHANGE_API_KEY", "").strip(), "secret": secret,
+                                  "enableRateLimit": True, "timeout": 15000})
+        ex.requests_trust_env = ex.session.trust_env = True
+        try:
+            total = ex.fetch_balance().get("total") or {}
+        except ccxt.NetworkError as e:
+            raise ValueError(f"Couldn't reach {name}: {type(e).__name__}. Try again.")
+        except Exception as e:                        # a bad key can fail in many ways; never show the key itself
+            why = str(e).replace(secret, "***").replace(v.get("EXCHANGE_API_KEY", "").strip() or "\0", "***")[:200]
+            raise ValueError(f"{name.title()} didn't accept the key. {why}")
+        quote = v.get("SYMBOL", "").strip().split("/")[-1]
+        cash, btc = float(total.get(quote) or 0), float(total.get("BTC") or 0)
+        note = f"Connected. {name.title()} shows {cash:,.2f} {quote} and {btc:.6f} BTC."
+        other = "USDT" if quote == "USD" else "USD"
+        if cash < 5:
+            note += f" There isn't enough {quote} to trade."
+            if float(total.get(other) or 0) >= 5:
+                note += f" You do have {float(total[other]):,.2f} {other}, so pick BTC/{other} instead."
+        if btc > 0.0003:
+            note += " The bot won't trade while the account holds Bitcoin it didn't buy."
+        return note
+
+    # ---- what the page shows
+    def view(self, mode="paper"):
+        v = self.values()
         provider = v.get("AI_PROVIDER", "anthropic").strip().lower() or "anthropic"
         out = {"running": self.running(), "stopping": self.stopping and self.running(), "problem": self.problem(),
-               "mode": mode, "exchange": v.get("EXCHANGE", ""), "symbol": v.get("SYMBOL", ""),
+               "mode": mode, "running_mode": self.mode if self.running() else None,
+               "has_exchange_key": bool(v.get("EXCHANGE_API_KEY", "").strip() and v.get("EXCHANGE_API_SECRET", "").strip()),
+               "most": v.get("LIVE_MAX_DOLLARS", "").strip() or "50", "exchange": v.get("EXCHANGE", ""), "symbol": v.get("SYMBOL", ""),
                "style": v.get("TRADE_STYLE", "").strip().lower() or "often", "provider": provider,
                "has_key": bool(v.get(f"{provider.upper()}_API_KEY", "").strip()), "env_path": self.env, "status": "Off",
                "kill_until": 0, "last_check": None, "last_error": None, "last_event": None, "position": None,
@@ -155,7 +228,7 @@ class Runner:
         db = sqlite3.connect(path, timeout=5)
         try:
             kv = {k: json.loads(x) for k, x in db.execute("SELECT key, value FROM kv WHERE mode=?", (mode,))}
-            if out["running"]:
+            if out["running"] and mode == self.mode:
                 out["status"] = kv.get("status", "Starting")
             out["kill_until"] = (kv.get("kill") or {}).get("halt_until", 0)
             for k in ("last_check", "last_error", "last_event", "account"):
@@ -192,7 +265,9 @@ def setup(app, runner=None):
         raise web.HTTPFound("/trader")
 
     async def state(request):
-        return web.json_response(runner.view()) if local(request) else web.Response(status=403)
+        if not local(request):
+            return web.Response(status=403)
+        return web.json_response(runner.view("live" if request.query.get("mode") == "live" else "paper"))
 
     charts = Charts()
 
@@ -219,9 +294,11 @@ def setup(app, runner=None):
             return web.json_response({"ok": False, "error": "bad request"}, status=400)
         try:
             if name == "start":
-                if body.get("mode") != runner.view()["mode"]:      # the page must know what it is starting
-                    return web.json_response({"ok": False, "error": "The mode changed in the settings file. Press START again."})
-                runner.start()
+                runner.start(body.get("mode"), body.get("confirm"))
+            elif name == "live_settings":
+                runner.save_live(body)
+            elif name == "test_key":
+                return web.json_response({"ok": True, "message": await asyncio.to_thread(runner.test_key)})
             elif name == "stop":
                 runner.stop()
             elif name == "ai_key":

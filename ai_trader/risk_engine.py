@@ -30,7 +30,7 @@ def size(equity, entry, stop_distance, cfg):
     per_btc = stop_distance + entry * round_trip(cfg)
     if per_btc <= 0 or entry <= 0 or equity <= 0:
         return 0.0
-    return min(equity * cfg.risk_per_trade / per_btc, equity * cfg.max_notional / entry)
+    return min(equity * cfg.risk_per_trade / per_btc, equity * cfg.max_notional / entry, cfg.max_dollars / entry)
 
 
 def evaluate(decision, price, atr, spread, equity, cfg, *, position_open=False, halted=False, min_amount=0.0):

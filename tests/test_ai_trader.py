@@ -419,11 +419,25 @@ def test_page(tmp_path):
             assert (await (await c.post("/api/trader", json=body, headers={"X-Trader": "1"})).json())["ok"]
             bad = {"action": "ai_key", "key": "x\nPAPER_TRADING=False"}
             assert not (await (await c.post("/api/trader", json=bad, headers={"X-Trader": "1"})).json())["ok"]
+            async def do(**b):
+                return await (await c.post("/api/trader", json=b, headers={"X-Trader": "1"})).json()
+            live = dict(action="live_settings", exchange="kraken", symbol="BTC/USD", most=25)
+            assert "confirmation" in (await do(action="start", mode="live"))["error"]
+            assert "exchange key" in (await do(action="start", mode="live", confirm="REAL"))["error"]
+            assert not (await do(**dict(live, key="onlyhalf")))["ok"] and not (await do(**dict(live, most=1)))["ok"]
+            assert (await do(**dict(live, key="kk/1+2", secret="topsecret==")))["ok"]
+            assert "topsecret" not in await (await c.get("/api/trader?mode=live")).text()
+            assert not r.running() and r.values()["PAPER_TRADING"] == "True"
             text = await (await c.get("/api/trader")).text()
             assert "sk-ant-secret" not in text and '"mode": "paper"' in text and '"has_key": true' in text
             assert (await c.get("/api/trader", headers={"Host": "evil.example"})).status == 403
             assert (await c.get("/trader")).status == 200
         assert r.values()["ANTHROPIC_API_KEY"] == "sk-ant-secret"
+        saved = config.load({**config.dotenv_values(r.env), "PAPER_TRADING": "False"})
+        assert (saved.api_key, saved.api_secret, saved.max_dollars, saved.symbol) == ("kk/1+2", "topsecret==", 25, "BTC/USD")
+        assert config.load(config.dotenv_values(r.env)).paper
+        r.set_value("EXCHANGE_API_SECRET", "-----BEGIN EC PRIVATE KEY-----\nab+/=\n-----END EC PRIVATE KEY-----\n")
+        assert config.load(config.dotenv_values(r.env)).api_secret.splitlines()[1] == "ab+/="
     asyncio.run(go())
 
 
@@ -468,3 +482,20 @@ def test_charts_reuse_prices_and_survive_a_bad_moment(monkeypatch):
     assert Ex.calls == 5
     Ex.down, c.cache["price"] = True, (0, 49000)
     assert c.load("kraken", "BTC/USDT")["price"] == 49000
+
+
+def test_real_trades_stay_under_the_dollar_limit():
+    cfg = config.load({"PAPER_TRADING": "False", "EXCHANGE_API_KEY": "k", "EXCHANGE_API_SECRET": "s", "LIVE_MAX_DOLLARS": "25"})
+    p = risk.evaluate(decision(suggested_stop_atr_multiplier=1.0), 50000, 300, 0.0001, 5000, cfg)
+    assert p.approved and p.amount * p.entry <= 25.0001
+
+
+def test_paper_cannot_start_over_an_open_real_trade(tmp_path):
+    import trader_page
+    r = trader_page.Runner(str(tmp_path))
+    r.ensure_env()
+    s = ee.Store(os.path.join(str(tmp_path), "bot_state.db"), "live")
+    s.save_position({"id": "x", "status": "open", "side": "long", "opened": 1, "legs": []})
+    s.db.close()
+    with pytest.raises(ValueError, match="real trade"):
+        r.start("paper")

@@ -95,17 +95,23 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
   <div class="brand"><div class="logo">B</div><div><b>BEN OTTENBREIT&rsquo;S BOT</b><small id="sub">AI BOT // BITCOIN 1H</small></div></div>
   <a class="btn" href="/" style="text-decoration:none;align-self:center;margin:0 10px">MAIN BOT</a>
   <div class="hstats num">
-    <div class="hs"><div class="k">MODE</div><div class="v" id="mode">–</div></div>
     <div class="hs"><div class="k">ACCOUNT</div><div class="v" id="equity">–</div></div>
     <div class="hs"><div class="k">TOTAL RESULT</div><div class="v" id="pnl">–</div></div>
     <div class="hs"><div class="k">TRADES / WINS</div><div class="v" id="trades">–</div></div>
     <div class="hs"><div class="k">MARKET TYPE</div><div class="v" id="regime">–</div></div>
   </div>
-  <div class="ctl"><button class="go" id="run">START</button></div>
+  <div class="ctl"><div class="seg" role="group" aria-label="Kind of money"><button data-mode="paper" aria-pressed="true">PAPER</button><button data-mode="live" aria-pressed="false">REAL MONEY</button></div><button class="go" id="run">START</button></div>
 </header>
 <main class="grid">
 <section class="p c-status"><div class="ph"><i></i>STATUS</div><div class="pb"><div id="status">Loading…</div><div class="mut" id="last"></div><div class="neg" id="warn"></div>
 <div class="row" id="keyRow" hidden><input id="key" type="password" autocomplete="off" aria-label="AI key" style="width:320px"><button class="btn" id="saveKey">SAVE AI KEY</button></div></div></section>
+<section class="p c-status" id="livePanel" hidden><div class="ph"><i style="background:var(--down);box-shadow:0 0 6px var(--down)"></i>REAL MONEY SETUP</div><div class="pb">
+<div class="form"><label>Exchange <select id="lx"><option value="kraken">Kraken</option><option value="coinbase">Coinbase</option></select></label>
+<label>What you hold there <select id="lp"><option value="BTC/USD">US dollars (BTC/USD)</option><option value="BTC/USDT">USDT (BTC/USDT)</option></select></label>
+<label>API key <input id="lk" type="password" autocomplete="off"></label>
+<label>API secret (private key) <input id="ls" type="password" autocomplete="off"></label>
+<label>Most per trade ($) <input id="lm" type="number" min="5" step="5"></label></div>
+<div class="row"><button class="btn" id="liveSave">SAVE</button><button class="btn" id="liveTest">TEST KEY</button><span id="liveNote" class="mut" role="status">On the exchange, let the key see balances and orders and place and cancel orders. Leave withdrawals off.</span></div></div></section>
 <section class="p c-dial"><div class="ph"><i></i><span id="acctName">ACCOUNT</span></div><div class="pb num"><div class="big" id="total">–</div><div class="money"><span>Cash</span><b id="cash">–</b><span>In Bitcoin</span><b id="inbtc">–</b><span>Open trade</span><b id="openpnl">–</b></div></div></section>
 <section class="p c-chart"><div class="ph"><i></i>ACCOUNT VALUE OVER TIME</div><div class="pb" style="min-height:110px"><canvas id="curve"></canvas></div></section>
 <section class="p c-dial"><div class="ph"><i></i>1 HOUR RADAR<span class="r">ring = hour open</span></div><div class="pb"><div class="radar-wrap"><canvas id="radarH" aria-label="Bitcoin price this hour against its opening price"></canvas><canvas id="fxH" aria-hidden="true"></canvas><div class="rc num"><div class="l">CLOSES IN</div><div class="t" id="clockH">--:--</div><div class="d mut" id="deltaH">–</div></div></div></div></section>
@@ -117,7 +123,7 @@ label{display:flex;justify-content:space-between;gap:10px;align-items:center;col
 <section class="p c-log"><div class="ph"><i></i>HOURLY DECISIONS</div><div class="pb"><div class="log" id="log"></div></div></section>
 <section class="p c-status"><div class="ph"><i></i>SETTINGS</div><div class="pb mut">The bot decides on the 1 hour chart and reads the 1 day chart as background. Settings are in this file. Stop the bot, edit it, then start again. TRADE_STYLE=careful goes back to waiting for strong setups:<br><span class="cy" id="env"></span></div></section>
 </main><script>
-const $=id=>document.getElementById(id);let S=null;
+const $=id=>document.getElementById(id);let S=null,tab=null,filled=false;
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const usd=x=>(x<0?"-":"")+"$"+Math.abs(Number(x)).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const when=t=>new Date(t*1000).toLocaleString();const cls=x=>x>0?"pos":x<0?"neg":"";
@@ -174,17 +180,20 @@ function tick(){requestAnimationFrame(tick);if(document.hidden)return;for(const 
 async function prices(){try{const r=await fetch("/api/trader/chart").then(r=>r.json());if(r.price){P=r;got=performance.now();market()}else if(!P)$("legH").textContent=$("legD").textContent=r.error}catch(e){}setTimeout(prices,4000)}
 function render(){
   $("sub").textContent="AI BOT // "+S.symbol+" 1H // "+S.exchange.toUpperCase()+" // "+S.style.toUpperCase();
-  $("mode").textContent=S.mode==="live"?"REAL MONEY":"PAPER";$("mode").className="v "+(S.mode==="live"?"neg":"cy");
+  document.querySelectorAll(".seg button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===tab)));
+  const other=S.running&&S.running_mode!==tab;$("livePanel").hidden=tab!=="live";
+  if(!filled&&tab==="live"){filled=true;$("lx").value=S.exchange;$("lp").value=S.symbol;$("lm").value=S.most}
+  $("lk").placeholder=$("ls").placeholder=S.has_exchange_key?"saved (paste to replace)":"";["lx","lp","lk","ls","lm","liveSave","liveTest"].forEach(i=>$(i).disabled=S.running);
   $("pnl").textContent=(S.totals.pnl>0?"+":"")+usd(S.totals.pnl);$("pnl").className="v "+cls(S.totals.pnl);
   $("trades").textContent=S.totals.n+" / "+S.totals.wins;
   const d=S.decisions.find(x=>!x.error);$("regime").textContent=d?d.market_regime.replaceAll("_"," "):"–";
-  $("run").textContent=S.stopping?"STOPPING":S.running?"STOP":"START";$("run").disabled=S.stopping;$("run").classList.toggle("running",S.running);
-  $("status").textContent=S.stopping?"Finishing what it's doing, then stopping.":S.status;
+  $("run").textContent=S.stopping?"STOPPING":S.running&&!other?"STOP":"START";$("run").disabled=S.stopping||other;$("run").classList.toggle("running",S.running&&!other);
+  $("status").textContent=S.stopping?"Finishing what it's doing, then stopping.":other?"The bot is running on "+(S.running_mode==="live"?"real money":"paper")+". Stop it on that tab to start this one.":S.status;
   $("last").textContent=S.last_check?"Last check "+when(S.last_check.t)+": "+S.last_check.text:"";
   const w=[];if(!S.has_key)w.push("It needs your "+(S.provider==="openai"?"OpenAI":"Anthropic")+" API key before it can decide anything.");
   if(S.problem)w.push(S.problem);if(S.kill_until*1000>Date.now())w.push("Kill switch: no new trades until "+when(S.kill_until)+".");
   if(S.last_error&&S.last_error.t&&Date.now()/1000-S.last_error.t<7200)w.push(S.last_error.text);
-  if(!S.running&&S.position)w.push("A position is open while the bot is off. Its stop still counts, but nothing else is being managed.");
+  if((!S.running||other)&&S.position)w.push("A position is open while the bot is off. Its stop still counts, but nothing else is being managed.");
   $("warn").innerHTML=w.map(esc).join("<br>");$("keyRow").hidden=S.has_key;
   const p=S.position;$("position").innerHTML=!p?'<div class="mut">None.</div>':p.status==="entering"?"Placing an entry order.":
     `<div><b class="${p.side==="long"?"pos":"neg"}">${p.side.toUpperCase()}</b> ${p.amount.toFixed(6)} BTC from ${usd(p.entry)}</div>`+p.legs.map((l,i)=>`<div class="item">Part ${i+1}: ${l.done?"closed ("+esc(l.exits.at(-1)?.how)+")":l.amount.toFixed(6)+" BTC, stop "+usd(l.stop)+", target "+usd(l.target)}</div>`).join("");
@@ -194,8 +203,12 @@ function render(){
     (x.error?"":`<details data-t="${x.t}" ${open[x.t]?"open":""}><summary>See its reasoning</summary><pre>${esc(x.reasoning)}${x.key_risk_factors.length?"\n\nRisks: "+esc(x.key_risk_factors.join("; ")):""}</pre></details>`)+"</div>").join("")||'<div class="mut">It decides once an hour, five seconds after the candle closes.</div>';
   $("env").textContent=S.env_path;draw(S.curve);money();
 }
-async function load(){try{S=await fetch("/api/trader").then(r=>r.json());render()}catch(e){$("status").textContent="The dashboard isn't responding."}}
-$("run").onclick=()=>{if(S.running)return post({action:"stop"});if(S.mode==="live"&&!confirm("Start with REAL money on "+S.exchange+"?"))return;post({action:"start",mode:S.mode})};
+async function load(){try{if(!tab){const r=await fetch("/api/trader").then(r=>r.json());tab=r.running_mode||"paper"}const want=tab,r=await fetch("/api/trader?mode="+want).then(r=>r.json());if(want!==tab)return;S=r;render()}catch(e){$("status").textContent="The dashboard isn't responding."}}
+$("run").onclick=()=>{if(S.running)return post({action:"stop"});if(tab==="live"){if(!S.has_exchange_key)return alert("Save your exchange key first.");
+  if(!confirm("Trade REAL money on "+S.exchange+"?\n\nEach trade can put up to $"+S.most+" into Bitcoin. It buys and sells by itself until you press STOP."))return}post({action:"start",mode:tab,confirm:tab==="live"?"REAL":""})};
+document.querySelectorAll(".seg button").forEach(b=>b.onclick=()=>{tab=b.dataset.mode;load()});
+$("liveSave").onclick=async()=>{const r=await post({action:"live_settings",exchange:$("lx").value,symbol:$("lp").value,most:$("lm").value,key:$("lk").value,secret:$("ls").value});if(r.ok){$("lk").value=$("ls").value="";$("liveNote").textContent="Saved."}};
+$("liveTest").onclick=async()=>{$("liveNote").textContent="Checking…";const r=await post({action:"test_key"});$("liveNote").textContent=r.ok?r.message:r.error};
 $("saveKey").onclick=async()=>{const r=await post({action:"ai_key",key:$("key").value});if(r.ok)$("key").value=""};
 load();setInterval(load,3000);prices();tick();addEventListener("resize",()=>{market();if(S)draw(S.curve)});
 </script></body></html>

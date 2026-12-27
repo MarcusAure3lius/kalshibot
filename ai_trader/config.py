@@ -46,6 +46,7 @@ class Config:
     max_spread: float
     min_reward_to_fees: float
     max_notional: float
+    max_dollars: float
     min_confidence: float
     entry_timeout: float
     entry_attempts: int
@@ -126,6 +127,7 @@ def load(values=None):
         max_drawdown=number("DAILY_MAX_DRAWDOWN", "0.05", 0.005, 0.5),
         halt_hours=number("HALT_HOURS", "24", 1, 720), max_spread=number("MAX_SPREAD", "0.0005", 0.00001, 0.01),
         min_reward_to_fees=number("MIN_REWARD_TO_FEES", "3", 1, 20),
+        max_dollars=number("LIVE_MAX_DOLLARS", "50", 5, 1e6) if not paper else float("inf"),
         max_notional=number("MAX_NOTIONAL", "0.95", 0.01, 1.0),
         min_confidence=number("MIN_CONFIDENCE", "0.60", 0, 1),
         entry_timeout=number("ENTRY_TIMEOUT", "45", 5, 600), entry_attempts=number("ENTRY_ATTEMPTS", "3", 1, 10, int),
